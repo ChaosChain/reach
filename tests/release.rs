@@ -205,7 +205,7 @@ fn a8_unusable_scans_are_refused_with_a_reason() {
         ("malformed.json", good[..good.len() / 2].to_string(), "not_a_reach_scan"),
         ("schema.json", good.replace("reach.scan.v1", "estate.v1"), "not_a_reach_scan"),
         ("extra.json", good.replacen('{', "{\"path\":\"/etc/passwd\",", 1), "not_a_reach_scan"),
-        ("rules.json", good.replace("\"ruleset_version\": \"1\"", "\"ruleset_version\": \"0\""), "ruleset_mismatch"),
+        ("rules.json", good.replace("\"ruleset_version\": \"2\"", "\"ruleset_version\": \"0\""), "ruleset_mismatch"),
         ("totals.json", good.replace("\"findings\": 1", "\"findings\": 0"), "inconsistent_scan"),
         ("hidden.json", good.replace("\"scheme\": \"http\"", "\"scheme\": \"https\""), "inconsistent_scan"),
     ];
@@ -351,6 +351,8 @@ fn a10_no_network_no_other_programs_no_key_files_no_git() {
     assert!(!caged("/bin/cat", &[&git]).status.success());
     assert!(!caged("/usr/bin/nc", &["-w1", "127.0.0.1", "9"]).status.success());
     assert!(!caged("/bin/sh", &["-c", "/bin/ls; true"]).status.success());
+    // An explicit scan path must be rejected before even a metadata read.
+    assert_eq!(caged(env!("CARGO_BIN_EXE_reach"), &["share", "--from", "project/.git/config", "--json"]).status.code(), Some(2));
     // Asking whether a file may be read is not reading it. The last-read time
     // tells them apart: set it far back, and see that only a real read moves it.
     let keys = [".aws/credentials", ".ssh/id_ed25519", "project/.env"].map(|k| h.0.join(k));

@@ -634,6 +634,7 @@ const BRIDGES: [&str; 3] = ["mcp-remote", "supergateway", "mcp-proxy"];
 pub fn read(family: Family, source: &str, scope: Scope, raw_label: &str, ordinal: usize, value: &Value) -> Server {
     let label = label(raw_label);
     let mut out = Server {
+        confidence: crate::model::Confidence::Derived,
         id: label.as_deref().map_or_else(|| unnamed_server_id(family, source, scope, ordinal), |l| server_id(family, source, scope, l)),
         family,
         source: source.into(),

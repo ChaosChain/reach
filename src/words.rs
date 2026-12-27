@@ -55,13 +55,14 @@ pub fn count(n: usize, one: &str, many: &str) -> String {
 
 pub fn reason(r: Reason) -> &'static str {
     match r {
+        Reason::SameFileAsHome => "same file as the home check",
         Reason::WorkspaceNotSelected => "no folder selected",
         Reason::ConfigUnreadable => "it couldn’t be opened",
         Reason::PermissionDenied => "your account isn’t allowed to read it",
         Reason::InvalidConfig => "its format has an error or isn’t supported",
         Reason::UnexpectedShape => "a section isn’t in the expected form",
         Reason::DuplicateKey => "it sets the same name twice",
-        Reason::SymlinkSkipped => "it’s a link to somewhere else, and Reach doesn’t follow links",
+        Reason::SymlinkSkipped => "Reach couldn’t safely check this link",
         Reason::HardLinkSkipped => "the same file also exists under another name",
         Reason::NotARegularFile => "it isn’t a regular file",
         Reason::ScanLimitReached => "it’s over the size limit",
@@ -152,6 +153,9 @@ pub fn gap(snap: &Snapshot, g: &Gap) -> (String, String) {
         return (format!("the {} tool, {} ({})", server_name(s), what.0, at(&s.source, None)), what.1.into());
     }
     let s = snap.setting(&g.subject);
+    if s.is_some_and(|s| s.key == "bash_allow") {
+        return (at(&g.source, None), "Bash rules overlap. Reach can’t tell which commands will run without asking.".into());
+    }
     let key = s.map(|s| s.key.clone()).unwrap_or_default();
     (format!("{} ({})", key, at(&g.source, s.and_then(|s| s.profile.as_deref()))), "Reach doesn’t recognise its value".into())
 }
@@ -187,7 +191,10 @@ pub fn finding(snap: &Snapshot, f: &Finding) -> Story {
         return match f.rule {
             Rule::ClaudeBypass if bypass_blocked(&snap.settings) => story(at, "Claude Code is set to skip permission prompts, but a managed setting blocks it.".into(), "permissions.defaultMode is bypassPermissions. The managed settings turn that mode off.".into(), "The block holds for as long as the managed setting stays in place.", "Set permissions.defaultMode to \"default\" so the file matches what happens.".into(), other),
             Rule::ClaudeBypass => story(at, "Claude Code starts without asking before it acts.".into(), "permissions.defaultMode is bypassPermissions.".into(), "Commands, edits and tools run with no prompt.", "Set permissions.defaultMode to \"default\" or \"acceptEdits\".".into(), other),
-            Rule::ClaudeShell => story(at, "Claude Code can run any shell command without asking.".into(), "permissions.allow includes Bash with no limit.".into(), "A shell command can do anything your account can do, including reading your keys.", "Replace it with the commands the project needs, for example Bash(npm test).".into(), "A deny rule or Claude Code’s sandbox can still limit this."),
+            Rule::ClaudeShell => story(at, match crate::rules::bash_restrictions(&snap.settings) {
+                Some(other) => format!("Claude Code has a broad Bash allow rule and {other} for Bash."),
+                None => "Claude Code settings include a broad Bash allow rule.".into(),
+            }, "permissions.allow includes Bash with no limit.".into(), "A shell command can do anything your account can do, including reading your keys.", "Replace it with the commands the project needs, for example Bash(npm test).".into(), "A deny rule or Claude Code’s sandbox can still limit this."),
             Rule::ClaudeAutoMcp => story(at, "Claude Code starts a project’s own tools without asking.".into(), "enableAllProjectMcpServers is on.".into(), "Opening a project you didn’t write can start programs it chose.", "Remove enableAllProjectMcpServers, and approve each project’s tools when asked.".into(), other),
             Rule::ClaudeHooksDisabled => story(at, "Claude Code’s hooks are turned off.".into(), "disableAllHooks is on.".into(), "Any check you run through a hook, including a security check, won’t run.", "Remove disableAllHooks if you rely on any hook.".into(), other),
             Rule::CodexFullAccess => story(at, with_profile(s, "Codex runs commands outside its sandbox"), "sandbox_mode is danger-full-access.".into(), "Commands can change any file your account can change, and use the network.", "Set sandbox_mode to \"workspace-write\" or \"read-only\".".into(), "A command-line option can change this for one session."),

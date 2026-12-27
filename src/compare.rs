@@ -27,6 +27,80 @@ impl Mismatch {
     }
 }
 
+/// A saved scan is unsigned, but it must account for the full manifest.
+/// Reconstruct the expected scope independently of the submitted totals.
+fn valid_coverage(s: &Snapshot) -> bool {
+    use crate::sources::*;
+    use Status::*;
+    if s.header.workspace_is_home && !s.header.workspace_selected {
+        return false;
+    }
+    if s.programs.len() != PROGRAMS.len() || !PROGRAMS.iter().all(|(f, _)| {
+        s.programs.iter().any(|p| p.family == *f && p.confidence == Confidence::Measured && p.found != Found::NotChecked)
+    }) {
+        return false;
+    }
+    let manifest = all();
+    let mut expected = HashMap::new();
+    for src in &manifest {
+        let shared = s.header.workspace_is_home && overlaps_home(src, &manifest);
+        expected.insert(src.key.to_owned(), (Some(src.family), src.scope, shared));
+    }
+    expected.insert(CLAUDE_PROJECT.into(), (Some(Family::ClaudeCode), Scope::Workspace, false));
+    for (_, rel) in CREDENTIALS {
+        expected.insert(format!("credentials.{rel}"), (None, Scope::User, false));
+    }
+    expected.insert("credentials.ssh".into(), (None, Scope::User, false));
+    expected.insert("credentials.workspace_env".into(), (None, Scope::Workspace, false));
+    for c in &s.coverage {
+        if c.confidence != Confidence::Measured || c.location.is_empty() {
+            return false;
+        }
+        let Some((family, scope, shared)) = expected.remove(&c.source) else {
+            // Only an explicit environment override adds a supplementary gap.
+            if MOVED_BY.iter().any(|(_, f, _)| c.source == format!("{}.location", name_of(f)))
+                && c.family.is_none() && c.scope == Scope::User && c.status == Unavailable && c.reason == Some(Reason::LocationOverride) {
+                continue;
+            }
+            return false;
+        };
+        if (c.family, c.scope) != (family, scope) {
+            return false;
+        }
+        let valid = if scope == Scope::Workspace && !s.header.workspace_selected {
+            c.status == OutOfScope && c.reason == Some(Reason::WorkspaceNotSelected)
+        } else if shared {
+            c.status == OutOfScope && c.reason == Some(Reason::SameFileAsHome)
+        } else {
+            match (c.status, c.reason) {
+                (Checked | Absent, None) => true,
+                (Unavailable, Some(Reason::WorkspaceNotSelected | Reason::SameFileAsHome | Reason::LocationOverride)) => false,
+                (Unavailable, Some(_)) => true,
+                _ => false,
+            }
+        };
+        if !valid {
+            return false;
+        }
+        // A fixed candidate is checked exactly when its metadata was captured.
+        // The two directory listings may instead be empty or partially read.
+        if family.is_none() && !matches!(c.source.as_str(), "credentials.ssh" | "credentials.workspace_env") {
+            let mut rows = s.credentials.iter().filter(|x| x.source == c.source);
+            if (c.status == Checked) != rows.next().is_some() || rows.next().is_some() {
+                return false;
+            }
+        }
+    }
+    let checked = |source: &str, family: Option<Family>, scope: Scope| {
+        s.coverage.iter().any(|c| c.source == source && c.family == family && c.scope == scope &&
+            (c.status == Checked || (c.status == Unavailable && matches!(source, "credentials.ssh" | "credentials.workspace_env"))))
+    };
+    expected.is_empty()
+        && s.servers.iter().all(|x| x.confidence == Confidence::Derived && checked(&x.source, Some(x.family), x.scope))
+        && s.settings.iter().all(|x| x.confidence == Confidence::Measured && checked(&x.source, Some(x.family), x.scope))
+        && s.credentials.iter().all(|x| x.confidence == Confidence::Measured && checked(&x.source, None, x.scope))
+}
+
 /// Parses a saved scan and recomputes everything it claims.
 pub fn load(text: &str) -> Result<Snapshot, Mismatch> {
     let s: Snapshot = serde_json::from_str(text).map_err(|_| Mismatch::NotAReachScan)?;
@@ -45,9 +119,7 @@ pub fn load(text: &str) -> Result<Snapshot, Mismatch> {
         && unique(s.settings.iter().map(|x| &x.id).collect())
         && unique(s.credentials.iter().map(|x| &x.id).collect())
         && unique(s.coverage.iter().map(|x| &x.source).collect());
-    let checked = |source: &String| s.coverage.iter().any(|c| c.source == *source && (c.status == Status::Checked || source.starts_with("credentials.")));
-    let rows_covered = s.servers.iter().map(|x| &x.source).chain(s.settings.iter().map(|x| &x.source)).chain(s.credentials.iter().map(|x| &x.source)).all(checked);
-    if !ids_hold || !rows_covered || rules::derive(&s.coverage, &s.servers, &s.settings, &s.credentials) != s.derived {
+    if !ids_hold || !valid_coverage(&s) || rules::derive(&s.coverage, &s.servers, &s.settings, &s.credentials) != s.derived {
         return Err(Mismatch::InconsistentScan);
     }
     Ok(s)
@@ -108,7 +180,7 @@ pub fn compare(before: &Snapshot, after: &Snapshot) -> Result<Comparison, Mismat
     if b.platform != a.platform {
         return Err(Mismatch::PlatformMismatch);
     }
-    if b.scope_key != a.scope_key || b.workspace_selected != a.workspace_selected {
+    if b.scope_key != a.scope_key || b.workspace_selected != a.workspace_selected || b.workspace_is_home != a.workspace_is_home {
         return Err(Mismatch::ScopeMismatch);
     }
     if b.ruleset_version != a.ruleset_version {

@@ -22,7 +22,7 @@ pub struct Options {
 impl Options {
     pub fn from_environment(workspace: Option<PathBuf>) -> Result<Options, &'static str> {
         let home = std::env::var_os("HOME").map(PathBuf::from).filter(|h| h.is_absolute()).ok_or("home_not_set")?;
-        let home = std::fs::canonicalize(home).map_err(|_| "home_not_found")?;
+        let home = crate::read::resolved_directory(&home, false).map_err(|_| "home_not_found")?;
         let moved = MOVED_BY
             .iter()
             // Setting CLAUDE_CONFIG_DIR moves .claude.json even when it names the usual folder.
@@ -66,17 +66,24 @@ struct Rows {
 
 impl Rows {
     fn cover(&mut self, source: &str, family: Option<Family>, scope: Scope, location: String, status: Status, reason: Option<Reason>) {
-        self.coverage.push(Coverage { source: source.into(), family, scope, location, status, reason });
+        self.coverage.push(Coverage { confidence: Confidence::Measured, source: source.into(), family, scope, location, status, reason });
     }
 
     /// `Err` when the section exists but isn't a table of servers.
     fn servers(&mut self, family: Family, source: &str, scope: Scope, section: Option<&Value>) -> Result<(), Reason> {
         let table = match section {
-            None | Some(Value::Null) => return Ok(()),
+            None => return Ok(()),
             Some(v) => v.as_object().ok_or(Reason::UnexpectedShape)?,
         };
         if table.len() > MAX_PER_SOURCE || self.servers.len() + table.len() > MAX_SERVERS {
             return Err(Reason::ScanLimitReached);
+        }
+        // Validate the whole table before adding any entry, including project tables.
+        for v in table.values() {
+            let flag = |key: &str| v.get(key).map(|v| v.as_bool().ok_or(Reason::UnexpectedShape)).transpose();
+            if matches!((flag("enabled")?, flag("disabled")?), (Some(a), Some(b)) if a == b) {
+                return Err(Reason::UnexpectedShape);
+            }
         }
         for (i, (label, v)) in table.iter().enumerate() {
             self.servers.push(servers::read(family, source, scope, label, i, v));
@@ -86,6 +93,7 @@ impl Rows {
 
     fn setting(&mut self, s: &Source, profile: Option<&str>, key: &str, value: &str) {
         self.settings.push(Setting {
+            confidence: Confidence::Measured,
             id: setting_id(s.family, s.key, s.scope, profile, key),
             family: s.family,
             source: s.key.into(),
@@ -98,10 +106,10 @@ impl Rows {
 
     fn claude_settings(&mut self, s: &Source, m: &Map<String, Value>) -> Result<(), Reason> {
         let truth = |k: &str| match m.get(k) {
-            None | Some(Value::Null) => Ok(false),
+            None => Ok(false),
             Some(v) => v.as_bool().ok_or(Reason::UnexpectedShape),
         };
-        if let Some(p) = m.get("permissions").filter(|p| !p.is_null()) {
+        if let Some(p) = m.get("permissions") {
             let p = p.as_object().ok_or(Reason::UnexpectedShape)?;
             if let Some(mode) = p.get("defaultMode") {
                 self.setting(s, None, "permission_mode", known(mode, &["default", "acceptEdits", "plan", "auto", "dontAsk", "bypassPermissions"]));
@@ -109,9 +117,20 @@ impl Rows {
             if p.get("disableBypassPermissionsMode").and_then(Value::as_str) == Some("disable") {
                 self.setting(s, None, "disable_bypass", "disable");
             }
-            if let Some(a) = p.get("allow").filter(|a| !a.is_null()) {
-                if a.as_array().ok_or(Reason::UnexpectedShape)?.iter().filter_map(Value::as_str).any(every_command) {
-                    self.setting(s, None, "bash_allow", "every_command");
+            for list in ["allow", "deny", "ask"] {
+                let Some(rules) = p.get(list) else { continue };
+                let mut matched = false;
+                for rule in rules.as_array().ok_or(Reason::UnexpectedShape)? {
+                    // Do not short-circuit after a match. The rest must also be strings.
+                    let rule = rule.as_str().ok_or(Reason::UnexpectedShape)?.trim();
+                    matched |= if list == "allow" { every_command(rule) } else { rule == "Bash" || rule.starts_with("Bash(") };
+                }
+                if matched {
+                    match list {
+                        "allow" => self.setting(s, None, "bash_allow", "every_command"),
+                        "deny" => self.setting(s, None, "bash_deny", "present"),
+                        _ => self.setting(s, None, "bash_ask", "present"),
+                    }
                 }
             }
         }
@@ -175,9 +194,15 @@ pub fn scan(o: &Options) -> Snapshot {
         Scope::Workspace => o.workspace.as_deref(),
     };
 
-    for s in all() {
+    let workspace_is_home = o.workspace.as_ref() == Some(&o.home);
+    let manifest = all();
+    for s in &manifest {
         let rel = s.rel.to_string_lossy().into_owned();
         let place = shown(s.scope, &rel);
+        if workspace_is_home && overlaps_home(s, &manifest) {
+            rows.cover(s.key, Some(s.family), s.scope, place, Status::OutOfScope, Some(Reason::SameFileAsHome));
+            continue;
+        }
         let Some(root) = root_of(s.scope) else {
             rows.cover(s.key, Some(s.family), s.scope, place, Status::OutOfScope, Some(Reason::WorkspaceNotSelected));
             continue;
@@ -190,8 +215,8 @@ pub fn scan(o: &Options) -> Snapshot {
             Ok(m) => match s.shape {
                 Shape::McpServers | Shape::ClaudeState => rows.servers(s.family, s.key, s.scope, m.get("mcpServers")),
                 Shape::VsCode => rows.servers(s.family, s.key, s.scope, m.get("servers")),
-                Shape::ClaudeSettings => rows.claude_settings(&s, m),
-                Shape::CodexToml => rows.codex(&s, m),
+                Shape::ClaudeSettings => rows.claude_settings(s, m),
+                Shape::CodexToml => rows.codex(s, m),
             }
             .map_err(Some),
         };
@@ -236,7 +261,7 @@ pub fn scan(o: &Options) -> Snapshot {
     }
 
     credentials(o, &reader, &mut rows);
-    let programs = PROGRAMS.iter().map(|(family, name)| Program { family: *family, found: if installed(o, name) { Found::Yes } else { Found::NotInSearchedFolders } }).collect();
+    let programs = PROGRAMS.iter().map(|(family, name)| Program { confidence: Confidence::Measured, family: *family, found: if installed(o, name) { Found::Yes } else { Found::NotInSearchedFolders } }).collect();
 
     rows.servers.sort_by(|a, b| (a.family, &a.source, &a.label, &a.id).cmp(&(b.family, &b.source, &b.label, &b.id)));
     rows.settings.sort_by(|a, b| (a.family, &a.source, &a.profile, &a.key).cmp(&(b.family, &b.source, &b.profile, &b.key)));
@@ -253,6 +278,7 @@ pub fn scan(o: &Options) -> Snapshot {
             observed_at: o.now.clone(),
             platform: std::env::consts::OS.into(),
             workspace_selected: o.workspace.is_some(),
+            workspace_is_home,
             scope_key: digest("reach.scope.1", &[&uid, &o.home.to_string_lossy(), &ws]),
         },
         coverage: rows.coverage,
@@ -274,6 +300,7 @@ fn credentials(o: &Options, reader: &Reader, rows: &mut Rows) {
                 let name = rel.rsplit('/').next().unwrap_or(rel);
                 let location = shown(scope, &format!("{folder}{}", kept(name, i)));
                 rows.credentials.push(Credential {
+                    confidence: Confidence::Measured,
                     id: credential_id(scope, &location),
                     source: source.into(),
                     kind: kind.into(),

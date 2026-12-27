@@ -67,12 +67,12 @@ Claude Code, Codex, Cursor, VS Code, Gemini CLI, Claude Desktop, Cline and Winds
 | `mcp.inline_secret` | A secret written in a tool’s settings |
 | `mcp.http` | A remote tool reached without encryption |
 | `claude.bypass` | Claude Code set to skip permission prompts |
-| `claude.shell` | Claude Code allowed to run any shell command |
+| `claude.shell` | A broad Bash allow rule in Claude Code settings |
 | `claude.auto_mcp` | A project’s own tools start without asking |
 | `claude.hooks_disabled` | Claude Code’s hooks turned off |
 | `codex.full_access` | Codex running outside its sandbox |
 | `codex.no_approval` | Codex set to never ask |
-| `credential.broad_mode` | A file that usually holds keys, readable by others |
+| `credential.broad_mode` | Group or other read bits set on a file that usually holds keys |
 
 ## What it can’t tell you
 
@@ -81,6 +81,8 @@ Claude Code, Codex, Cursor, VS Code, Gemini CLI, Claude Desktop, Cline and Winds
 - Whether a secret works, or whether a value with an unusual name and shape is one. A secret used as the name of a tool, package or host can show up in your private scan.
 - What a command-line option, a plugin or another settings file changes in a session.
 - Whether an agent can open a key file. It tells you whether your account can.
+
+Take a fresh baseline if you saved scans with the earlier ruleset. Reach now records confidence on each row and checks the full list of sources before sharing or comparing scans.
 
 A saved scan isn’t signed. Anyone who can edit the file can change it, so treat it as notes for yourself.
 

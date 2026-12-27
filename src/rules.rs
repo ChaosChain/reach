@@ -21,6 +21,17 @@ pub fn bypass_blocked(settings: &[Setting]) -> bool {
     settings.iter().any(|s| s.scope == Scope::Managed && s.key == "disable_bypass" && s.value == "disable")
 }
 
+/// A restriction in any scanned settings layer can narrow a broad Bash allow.
+pub fn bash_restrictions(settings: &[Setting]) -> Option<&'static str> {
+    let has = |key: &str| settings.iter().any(|s| s.key == key);
+    match (has("bash_deny"), has("bash_ask")) {
+        (true, true) => Some("deny and ask rules"),
+        (true, false) => Some("a deny rule"),
+        (false, true) => Some("an ask rule"),
+        _ => None,
+    }
+}
+
 pub fn derive(coverage: &[Coverage], servers: &[Server], settings: &[Setting], credentials: &[Credential]) -> Derived {
     use Priority::*;
     let mut findings = Vec::new();
@@ -60,7 +71,7 @@ pub fn derive(coverage: &[Coverage], servers: &[Server], settings: &[Setting], c
         }
     }
     for c in credentials.iter().filter(|c| c.others_have_read_bits == Some(true)) {
-        findings.push(finding(Rule::CredentialBroadMode, &c.id, &c.source, Review));
+        findings.push(finding(Rule::CredentialBroadMode, &c.id, &c.source, High));
     }
     findings.sort_by(|a, b| (a.priority, a.rule.id(), &a.subject).cmp(&(b.priority, b.rule.id(), &b.subject)));
 
@@ -77,7 +88,8 @@ pub fn derive(coverage: &[Coverage], servers: &[Server], settings: &[Setting], c
             gap(GapKind::Address);
         }
     }
-    gaps.extend(settings.iter().filter(|s| s.value == "unrecognised").map(|s| Gap { subject: s.id.clone(), source: s.source.clone(), kind: GapKind::Setting }));
+    let restricted = bash_restrictions(settings).is_some();
+    gaps.extend(settings.iter().filter(|s| s.value == "unrecognised" || (restricted && s.key == "bash_allow")).map(|s| Gap { subject: s.id.clone(), source: s.source.clone(), kind: GapKind::Setting }));
 
     let index: HashMap<(Rule, &str), &Finding> = findings.iter().map(|f| ((f.rule, f.subject.as_str()), f)).collect();
     let find = |rule: Rule, subject: &str| index.get(&(rule, subject)).copied();

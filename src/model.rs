@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 pub const SCAN_SCHEMA: &str = "worldline.reach.scan.v1";
-pub const RULESET: &str = "1";
+pub const RULESET: &str = "2";
 pub const IDENTITY: &str = "1";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -22,7 +22,7 @@ closed!(Family { ClaudeCode, Codex, Cursor, VsCode, GeminiCli, ClaudeDesktop, Cl
 closed!(Scope { User, Managed, Workspace });
 closed!(Status { Checked, Absent, OutOfScope, Unavailable });
 closed!(Reason {
-    WorkspaceNotSelected, ConfigUnreadable, PermissionDenied, InvalidConfig, UnexpectedShape, DuplicateKey,
+    WorkspaceNotSelected, SameFileAsHome, ConfigUnreadable, PermissionDenied, InvalidConfig, UnexpectedShape, DuplicateKey,
     SymlinkSkipped, HardLinkSkipped, NotARegularFile, ScanLimitReached, ChangedWhileReading, LocationOverride,
 });
 closed!(Entry { File, Directory, Link, Other });
@@ -78,6 +78,7 @@ pub struct Header {
     pub observed_at: String,
     pub platform: String,
     pub workspace_selected: bool,
+    pub workspace_is_home: bool,
     /// Tells two scans of the same account and folder apart from any others.
     /// Private: it is derived from the account and folder path.
     pub scope_key: String,
@@ -86,6 +87,7 @@ pub struct Header {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Coverage {
+    pub confidence: Confidence,
     pub source: String,
     pub family: Option<Family>,
     pub scope: Scope,
@@ -97,6 +99,7 @@ pub struct Coverage {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Program {
+    pub confidence: Confidence,
     pub family: Family,
     pub found: Found,
 }
@@ -104,6 +107,7 @@ pub struct Program {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Server {
+    pub confidence: Confidence,
     pub id: String,
     pub family: Family,
     pub source: String,
@@ -124,6 +128,7 @@ pub struct Server {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Setting {
+    pub confidence: Confidence,
     pub id: String,
     pub family: Family,
     pub source: String,
@@ -137,6 +142,7 @@ pub struct Setting {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Credential {
+    pub confidence: Confidence,
     pub id: String,
     pub source: String,
     pub kind: String,

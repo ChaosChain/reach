@@ -1,6 +1,6 @@
 use reach::compare::{self, Comparison, Mismatch};
 use reach::model::*;
-use reach::read::{Miss, Reader};
+use reach::read::{self, Miss, Reader};
 use reach::terminal::{self, Style};
 use reach::{card, report, scan, share, sources, words};
 use serde_json::json;
@@ -130,14 +130,10 @@ fn parse(raw: Vec<String>) -> Run<Args> {
 fn workspace(given: Option<&String>) -> Run<Option<PathBuf>> {
     let Some(w) = given else { return Ok(None) };
     let bad = |why: &str| stop(2, "workspace_unusable", format!("Reach can’t use that folder: {why}. Nothing was scanned."));
-    match std::fs::symlink_metadata(w) {
-        Err(_) => bad("it wasn’t found"),
-        Ok(m) if m.file_type().is_symlink() => bad("it’s a link. Give the real folder"),
-        Ok(m) if !m.is_dir() => bad("it isn’t a folder"),
-        Ok(_) => match std::fs::canonicalize(w) {
-            Ok(p) if std::fs::read_dir(&p).is_ok() => Ok(Some(p)),
-            _ => bad("your account isn’t allowed to read it"),
-        },
+    match read::resolved_directory(Path::new(w), true) {
+        Ok(p) => Ok(Some(p)),
+        Err(Miss::Refused(Reason::SymlinkSkipped)) => bad("its path includes a link. Give the real folder"),
+        Err(_) => bad("choose a readable folder outside Git metadata"),
     }
 }
 
@@ -151,13 +147,9 @@ fn fresh(ws: Option<PathBuf>) -> Run<Snapshot> {
 /// Reads one saved scan. Refuses links, and refuses key files before opening.
 fn saved(path: &str) -> Run<Snapshot> {
     let refuse = |why: &str| stop(2, "saved_scan_unusable", format!("{}: {why}", words::plain_path(path)));
-    let p = Path::new(path);
+    let Ok(p) = read::checked_path(Path::new(path)) else { return refuse("Reach doesn’t open Git state.") };
     let Some(name) = p.file_name() else { return refuse("this isn’t a file name.") };
-    let folder = p.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    if foreign_link(folder) {
-        return refuse("its folder is a link made by another account.");
-    }
-    let Ok(folder) = std::fs::canonicalize(folder) else { return refuse("its folder wasn’t found.") };
+    let Some(folder) = p.parent() else { return refuse("its folder wasn’t found.") };
     let full = folder.join(name);
     // Mac disks ignore case, so .NETRC is .netrc.
     let n = name.to_string_lossy().to_lowercase();
@@ -167,7 +159,7 @@ fn saved(path: &str) -> Run<Snapshot> {
     if key_folder || key_file || sources::is_ssh_key_name(&n) || sources::is_env_name(&n) {
         return refuse("Reach doesn’t open files where keys are kept.");
     }
-    let text = match Reader::default().text(&folder, Path::new(name)) {
+    let text = match Reader::default().text(folder, Path::new(name)) {
         Ok(t) => t,
         Err(Miss::Absent) => return refuse("it wasn’t found."),
         Err(Miss::Refused(r)) => return refuse(&format!("{}.", words::reason(r))),
@@ -179,40 +171,62 @@ fn compared(before: &Snapshot, after: &Snapshot) -> Run<Comparison> {
     compare::compare(before, after).or_else(|m: Mismatch| stop(2, &name_of(&m), m.words()))
 }
 
-/// A folder link someone else made could send a file somewhere unexpected.
-/// The system's own links, such as /tmp on a Mac, and yours are fine.
-fn foreign_link(folder: &Path) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    // SAFETY: getuid cannot fail.
-    let me = unsafe { libc::getuid() };
-    folder.ancestors().filter(|p| !p.as_os_str().is_empty()).any(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink() && m.uid() != 0 && m.uid() != me))
+/// Keep the directory descriptor for both creation and failure cleanup.
+fn output_target(path: &str) -> Run<(std::os::fd::OwnedFd, std::ffi::CString)> {
+    use std::os::unix::ffi::OsStrExt;
+    let invalid = || Stop {
+        exit: 1, code: "output_not_created".into(),
+        message: format!("{} couldn’t be created. Choose a real folder outside Git metadata, with no links in its path.", words::plain_path(path)),
+    };
+    let p = read::checked_path(Path::new(path)).map_err(|_| invalid())?;
+    let dir = read::directory(p.parent().ok_or_else(invalid)?).map_err(|_| invalid())?;
+    let name = std::ffi::CString::new(p.file_name().ok_or_else(invalid)?.as_bytes()).map_err(|_| invalid())?;
+    Ok((dir, name))
+}
+
+fn output_exists(path: &str) -> Run<()> {
+    stop(1, "output_exists", format!("{} already exists. Reach never replaces a file. Choose another name.", words::plain_path(path)))
 }
 
 /// Creates a new file only you can read. Never replaces one.
 fn write_new(path: &str, bytes: &[u8]) -> Run<()> {
-    use std::os::unix::fs::OpenOptionsExt;
+    use std::os::fd::{AsRawFd, FromRawFd};
+    use std::os::unix::fs::MetadataExt;
     let shown = words::plain_path(path);
-    if Path::new(path).parent().is_some_and(foreign_link) {
-        return stop(1, "output_not_created", format!("{shown} wasn’t created: its folder is a link made by another account."));
+    let (dir, name) = output_target(path)?;
+    let flags = libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_CLOEXEC | libc::O_NOFOLLOW;
+    // SAFETY: the parent and NUL-terminated name live through openat. Pass
+    // the promoted mode argument required for variadic O_CREAT on macOS.
+    let fd = unsafe { libc::openat(dir.as_raw_fd(), name.as_ptr(), flags, 0o600 as libc::c_uint) };
+    if fd < 0 {
+        if std::io::Error::last_os_error().kind() == std::io::ErrorKind::AlreadyExists {
+            return output_exists(path);
+        }
+        return stop(1, "output_not_created", format!("{shown} couldn’t be created. Check that you can write to its folder."));
     }
-    let opened = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).custom_flags(libc::O_NOFOLLOW).open(path);
-    let mut f = match opened {
-        Ok(f) => f,
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return stop(1, "output_exists", format!("{shown} already exists. Reach never replaces a file. Choose another name.")),
-        Err(_) => return stop(1, "output_not_created", format!("{shown} couldn’t be created. Check that its folder exists and you can write to it.")),
-    };
+    // SAFETY: openat returned a new descriptor owned solely by this File.
+    let mut f = unsafe { std::fs::File::from_raw_fd(fd) };
     if f.write_all(bytes).and_then(|()| f.sync_all()).is_err() {
-        drop(f);
-        let _ = std::fs::remove_file(path);
-        return stop(1, "output_not_written", format!("{shown} couldn’t be written in full, so it was removed."));
+        // Do not remove a replacement if the original was renamed.
+        if let Ok(m) = f.metadata() {
+            if read::entry_identity(&dir, &name) == Ok((m.dev() as _, m.ino() as _)) {
+                // SAFETY: both the parent descriptor and name remain live.
+                unsafe { libc::unlinkat(dir.as_raw_fd(), name.as_ptr(), 0) };
+            }
+        }
+        return stop(1, "output_not_written", format!("{shown} couldn’t be written in full."));
     }
     Ok(())
 }
+
 fn check_free(path: Option<&String>) -> Run<()> {
-    match path {
-        Some(p) if std::fs::symlink_metadata(p).is_ok() => stop(1, "output_exists", format!("{} already exists. Reach never replaces a file. Choose another name.", words::plain_path(p))),
-        _ => Ok(()),
+    let Some(path) = path else { return Ok(()) };
+    let (dir, name) = output_target(path)?;
+    // O_EXCL at creation remains authoritative if the name changes later.
+    if read::entry_identity(&dir, &name).is_ok() {
+        return output_exists(path);
     }
+    Ok(())
 }
 
 fn say(text: &str) -> Run<()> {

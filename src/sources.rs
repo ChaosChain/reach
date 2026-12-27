@@ -59,6 +59,11 @@ pub fn all() -> Vec<Source> {
     ]
 }
 
+/// When HOME is selected, only workspace-specific paths need another check.
+pub fn overlaps_home(source: &Source, manifest: &[Source]) -> bool {
+    source.scope == Scope::Workspace && manifest.iter().any(|s| s.scope == Scope::User && s.rel == source.rel)
+}
+
 /// The entry for one project inside `~/.claude.json`.
 pub const CLAUDE_PROJECT: &str = "claude_code.state_project";
 

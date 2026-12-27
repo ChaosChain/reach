@@ -71,6 +71,11 @@ fn stat_at(dir: RawFd, name: &CStr, follow: bool) -> Result<libc::stat, i32> {
     }
 }
 
+/// Inspect an output name without following a final link, including a dangling one.
+pub fn entry_identity(dir: &OwnedFd, name: &CStr) -> Result<(libc::dev_t, libc::ino_t), i32> {
+    stat_at(dir.as_raw_fd(), name, false).map(|st| (st.st_dev, st.st_ino))
+}
+
 fn kind(mode: libc::mode_t) -> Entry {
     match mode & libc::S_IFMT {
         libc::S_IFREG => Entry::File,
@@ -92,18 +97,56 @@ fn why(dir: RawFd, name: &CStr, errno: i32) -> Miss {
     }
 }
 
+/// Resolve relative paths against the physical cwd. Reject Git state before
+/// opening even its parent, including for a process started inside .git.
+pub fn checked_path(path: &Path) -> Result<std::path::PathBuf, Miss> {
+    let bad = Miss::Refused(Reason::ConfigUnreadable);
+    let p = std::path::absolute(path).map_err(|_| bad)?;
+    if p.components().any(|p| p.as_os_str().as_bytes().eq_ignore_ascii_case(b".git")) {
+        return Err(Miss::Refused(Reason::ConfigUnreadable));
+    }
+    Ok(p)
+}
+
+/// O_NOFOLLOW on a multi-component path checks only its last name. Walk
+/// each directory separately, keeping the parent open until the next open.
+pub fn directory(path: &Path) -> Result<OwnedFd, Miss> {
+    let path = checked_path(path)?;
+    let mut dir = open_at(libc::AT_FDCWD, c"/", FOLDER).map_err(|e| why(libc::AT_FDCWD, c"/", e))?;
+    for part in path.components().skip(1) {
+        let name = c_name(part.as_os_str())?;
+        dir = open_at(dir.as_raw_fd(), &name, FOLDER).map_err(|e| why(dir.as_raw_fd(), &name, e))?;
+    }
+    Ok(dir)
+}
+
+/// Only a checked, readable workspace may be used for project selection.
+/// The canonical name is for identity. File reads still use directory().
+pub fn resolved_directory(path: &Path, readable: bool) -> Result<std::path::PathBuf, Miss> {
+    let fd = directory(path)?;
+    if readable {
+        open_at(fd.as_raw_fd(), c".", libc::O_RDONLY | libc::O_DIRECTORY).map_err(|e| why(fd.as_raw_fd(), c".", e))?;
+    }
+    let bad = || Miss::Refused(Reason::ConfigUnreadable);
+    let resolved = std::fs::canonicalize(path).map_err(|_| bad())?;
+    let identity = |d| std::fs::File::from(d).metadata().map(|m| (m.dev(), m.ino())).map_err(|_| bad());
+    if identity(fd)? != identity(directory(&resolved)?)? {
+        return Err(Miss::Refused(Reason::ChangedWhileReading));
+    }
+    Ok(resolved)
+}
+
 /// Opens the folder that holds `rel`, and returns it with the last name.
 fn parent(root: &Path, rel: &Path) -> Result<(OwnedFd, CString), Miss> {
     let mut parts = Vec::new();
     for c in rel.components() {
         match c {
-            Component::Normal(p) => parts.push(c_name(p)?),
+            Component::Normal(p) if !p.as_bytes().eq_ignore_ascii_case(b".git") => parts.push(c_name(p)?),
             _ => return Err(Miss::Refused(Reason::ConfigUnreadable)),
         }
     }
     let last = parts.pop().ok_or(Miss::Refused(Reason::ConfigUnreadable))?;
-    let root_name = c_name(root.as_os_str())?;
-    let mut dir = open_at(libc::AT_FDCWD, &root_name, FOLDER).map_err(|e| why(libc::AT_FDCWD, &root_name, e))?;
+    let mut dir = directory(root)?;
     for p in &parts {
         dir = open_at(dir.as_raw_fd(), p, FOLDER).map_err(|e| why(dir.as_raw_fd(), p, e))?;
     }
@@ -147,8 +190,14 @@ impl Reader {
         let (dir, name) = parent(root, rel)?;
         let st = stat_at(dir.as_raw_fd(), &name, false).map_err(|e| why(dir.as_raw_fd(), &name, e))?;
         let entry = kind(st.st_mode);
-        let target = if entry == Entry::Link { stat_at(dir.as_raw_fd(), &name, true).ok() } else { Some(st) };
-        let is_dir = target.is_some_and(|t| kind(t.st_mode) == Entry::Directory);
+        // Metadata only. A missing or inaccessible link target is not a
+        // measured refusal of read permission.
+        let target = if entry == Entry::Link {
+            stat_at(dir.as_raw_fd(), &name, true).map_err(|_| Miss::Refused(Reason::SymlinkSkipped))?
+        } else {
+            st
+        };
+        let is_dir = kind(target.st_mode) == Entry::Directory;
         let want = if is_dir { libc::R_OK | libc::X_OK } else { libc::R_OK };
         // SAFETY: valid descriptor and NUL-terminated name. access(2) asks about
         // permission and does not open the file.
@@ -157,22 +206,22 @@ impl Reader {
             Some(true)
         } else {
             match std::io::Error::last_os_error().raw_os_error() {
-                Some(libc::EACCES | libc::ENOENT) => Some(false),
-                _ => None,
+                Some(libc::EACCES) => Some(false),
+                _ => return Err(Miss::Refused(Reason::ConfigUnreadable)),
             }
         };
         Ok(Candidate {
             entry,
             account_can_read,
-            others_have_read_bits: target.filter(|t| kind(t.st_mode) == Entry::File).map(|t| t.st_mode & 0o044 != 0),
+            others_have_read_bits: (kind(target.st_mode) == Entry::File).then_some(target.st_mode & 0o044 != 0),
         })
     }
 
     /// Names in one folder. `.` as `rel` means the root itself.
     pub fn names(&self, root: &Path, rel: &Path) -> Result<Vec<String>, Miss> {
         let fd = if rel == Path::new(".") {
-            let n = c_name(root.as_os_str())?;
-            open_at(libc::AT_FDCWD, &n, libc::O_RDONLY | libc::O_DIRECTORY).map_err(|e| why(libc::AT_FDCWD, &n, e))?
+            let dir = directory(root)?;
+            open_at(dir.as_raw_fd(), c".", libc::O_RDONLY | libc::O_DIRECTORY).map_err(|e| why(dir.as_raw_fd(), c".", e))?
         } else {
             let (dir, name) = parent(root, rel)?;
             open_at(dir.as_raw_fd(), &name, libc::O_RDONLY | libc::O_DIRECTORY).map_err(|e| why(dir.as_raw_fd(), &name, e))?

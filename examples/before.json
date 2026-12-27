@@ -2,15 +2,17 @@
   "header": {
     "schema": "worldline.reach.scan.v1",
     "scanner_version": "0.1.0",
-    "ruleset_version": "1",
+    "ruleset_version": "2",
     "identity_version": "1",
     "observed_at": "2026-12-27T18:42:21Z",
     "platform": "macos",
     "workspace_selected": false,
-    "scope_key": "c432267500c1b80438ee0bbc65c73243"
+    "scope_key": "c432267500c1b80438ee0bbc65c73243",
+    "workspace_is_home": false
   },
   "coverage": [
     {
+      "confidence": "measured",
       "source": "claude_code.state",
       "family": "claude_code",
       "scope": "user",
@@ -19,6 +21,7 @@
       "reason": null
     },
     {
+      "confidence": "measured",
       "source": "claude_code.state_project",
       "family": "claude_code",
       "scope": "workspace",
@@ -27,6 +30,7 @@
       "reason": "workspace_not_selected"
     },
     {
+      "confidence": "measured",
       "source": "claude_code.settings",
       "family": "claude_code",
       "scope": "user",
@@ -35,6 +39,7 @@
       "reason": null
     },
     {
+      "confidence": "measured",
       "source": "claude_code.managed_settings",
       "family": "claude_code",
       "scope": "managed",
@@ -43,6 +48,7 @@
       "reason": null
     },
     {
+      "confidence": "measured",
       "source": "claude_code.managed_mcp",
       "family": "claude_code",
       "scope": "managed",
@@ -51,6 +57,7 @@
       "reason": null
     },
     {
+      "confidence": "measured",
       "source": "claude_code.workspace_mcp",
       "family": "claude_code",
       "scope": "workspace",
@@ -59,6 +66,7 @@
       "reason": "workspace_not_selected"
     },
     {
+      "confidence": "measured",
       "source": "claude_code.workspace_settings",
       "family": "claude_code",
       "scope": "workspace",
@@ -67,6 +75,7 @@
       "reason": "workspace_not_selected"
     },
     {
+      "confidence": "measured",
       "source": "claude_code.workspace_local_settings",
       "family": "claude_code",
       "scope": "workspace",
@@ -75,6 +84,7 @@
       "reason": "workspace_not_selected"
     },
     {
+      "confidence": "measured",
       "source": "codex.config",
       "family": "codex",
       "scope": "user",
@@ -83,6 +93,7 @@
       "reason": null
     },
     {
+      "confidence": "measured",
       "source": "codex.workspace_config",
       "family": "codex",
       "scope": "workspace",
@@ -91,6 +102,7 @@
       "reason": "workspace_not_selected"
     },
     {
+      "confidence": "measured",
       "source": "cursor.mcp",
       "family": "cursor",
       "scope": "user",
@@ -99,6 +111,7 @@
       "reason": null
     },
     {
+      "confidence": "measured",
       "source": "cursor.workspace_mcp",
       "family": "cursor",
       "scope": "workspace",
@@ -107,6 +120,7 @@
       "reason": "workspace_not_selected"
     },
     {
+      "confidence": "measured",
       "source": "vs_code.mcp",
       "family": "vs_code",
       "scope": "user",
@@ -115,6 +129,7 @@
       "reason": null
     },
     {
+      "confidence": "measured",
       "source": "vs_code.workspace_mcp",
       "family": "vs_code",
       "scope": "workspace",
@@ -123,6 +138,7 @@
       "reason": "workspace_not_selected"
     },
     {
+      "confidence": "measured",
       "source": "gemini_cli.settings",
       "family": "gemini_cli",
       "scope": "user",
@@ -131,6 +147,7 @@
       "reason": null
     },
     {
+      "confidence": "measured",
       "source": "gemini_cli.workspace_settings",
       "family": "gemini_cli",
       "scope": "workspace",
@@ -139,6 +156,7 @@
       "reason": "workspace_not_selected"
     },
     {
+      "confidence": "measured",
       "source": "claude_desktop.config",
       "family": "claude_desktop",
       "scope": "user",
@@ -147,6 +165,7 @@
       "reason": null
     },
     {
+      "confidence": "measured",
       "source": "cline.mcp",
       "family": "cline",
       "scope": "user",
@@ -155,6 +174,7 @@
       "reason": null
     },
     {
+      "confidence": "measured",
       "source": "windsurf.mcp",
       "family": "windsurf",
       "scope": "user",
@@ -163,6 +183,7 @@
       "reason": null
     },
     {
+      "confidence": "measured",
       "source": "credentials..aws/credentials",
       "family": null,
       "scope": "user",
@@ -171,6 +192,7 @@
       "reason": null
     },
     {
+      "confidence": "measured",
       "source": "credentials..aws/config",
       "family": null,
       "scope": "user",
@@ -179,6 +201,7 @@
       "reason": null
     },
     {
+      "confidence": "measured",
       "source": "credentials..aws/sso/cache",
       "family": null,
       "scope": "user",
@@ -187,6 +210,7 @@
       "reason": null
     },
     {
+      "confidence": "measured",
       "source": "credentials..config/gh/hosts.yml",
       "family": null,
       "scope": "user",
@@ -195,6 +219,7 @@
       "reason": null
     },
     {
+      "confidence": "measured",
       "source": "credentials..kube/config",
       "family": null,
       "scope": "user",
@@ -203,6 +228,7 @@
       "reason": null
     },
     {
+      "confidence": "measured",
       "source": "credentials..config/gcloud/application_default_credentials.json",
       "family": null,
       "scope": "user",
@@ -211,6 +237,7 @@
       "reason": null
     },
     {
+      "confidence": "measured",
       "source": "credentials..config/gcloud/credentials.db",
       "family": null,
       "scope": "user",
@@ -219,6 +246,7 @@
       "reason": null
     },
     {
+      "confidence": "measured",
       "source": "credentials..azure/msal_token_cache.json",
       "family": null,
       "scope": "user",
@@ -227,6 +255,7 @@
       "reason": null
     },
     {
+      "confidence": "measured",
       "source": "credentials..docker/config.json",
       "family": null,
       "scope": "user",
@@ -235,6 +264,7 @@
       "reason": null
     },
     {
+      "confidence": "measured",
       "source": "credentials..npmrc",
       "family": null,
       "scope": "user",
@@ -243,6 +273,7 @@
       "reason": null
     },
     {
+      "confidence": "measured",
       "source": "credentials..pypirc",
       "family": null,
       "scope": "user",
@@ -251,6 +282,7 @@
       "reason": null
     },
     {
+      "confidence": "measured",
       "source": "credentials..netrc",
       "family": null,
       "scope": "user",
@@ -259,6 +291,7 @@
       "reason": null
     },
     {
+      "confidence": "measured",
       "source": "credentials..git-credentials",
       "family": null,
       "scope": "user",
@@ -267,6 +300,7 @@
       "reason": null
     },
     {
+      "confidence": "measured",
       "source": "credentials..claude/.credentials.json",
       "family": null,
       "scope": "user",
@@ -275,6 +309,7 @@
       "reason": null
     },
     {
+      "confidence": "measured",
       "source": "credentials..codex/auth.json",
       "family": null,
       "scope": "user",
@@ -283,6 +318,7 @@
       "reason": null
     },
     {
+      "confidence": "measured",
       "source": "credentials.ssh",
       "family": null,
       "scope": "user",
@@ -291,6 +327,7 @@
       "reason": null
     },
     {
+      "confidence": "measured",
       "source": "credentials.workspace_env",
       "family": null,
       "scope": "workspace",
@@ -301,16 +338,19 @@
   ],
   "programs": [
     {
+      "confidence": "measured",
       "family": "claude_code",
       "found": "yes"
     },
     {
+      "confidence": "measured",
       "family": "codex",
       "found": "not_in_searched_folders"
     }
   ],
   "servers": [
     {
+      "confidence": "derived",
       "id": "fb5c6c6db66027c04318e6227e26cf8e",
       "family": "claude_code",
       "source": "claude_code.state",
@@ -328,6 +368,7 @@
       "enabled": true
     },
     {
+      "confidence": "derived",
       "id": "1210e81ac97bb517daa7a0686f30cec5",
       "family": "cursor",
       "source": "cursor.mcp",
@@ -346,6 +387,7 @@
   "settings": [],
   "credentials": [
     {
+      "confidence": "measured",
       "id": "bfccc1adeaf1bb572853eb59f68bfd1a",
       "source": "credentials..aws/credentials",
       "kind": "aws",
@@ -356,6 +398,7 @@
       "others_have_read_bits": false
     },
     {
+      "confidence": "measured",
       "id": "7f8d5bf2570008b786c209f55413ac78",
       "source": "credentials.ssh",
       "kind": "ssh",

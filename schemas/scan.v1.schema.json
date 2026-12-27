@@ -25,7 +25,8 @@
     "observed_at",
     "platform",
     "workspace_selected",
-    "scope_key"
+    "scope_key",
+    "workspace_is_home"
    ],
    "properties": {
     "schema": {
@@ -35,7 +36,7 @@
      "type": "string"
     },
     "ruleset_version": {
-     "const": "1"
+     "const": "2"
     },
     "identity_version": {
      "const": "1"
@@ -53,6 +54,9 @@
     "scope_key": {
      "type": "string",
      "pattern": "^[0-9a-f]{32}$"
+    },
+    "workspace_is_home": {
+     "type": "boolean"
     }
    }
   },
@@ -67,7 +71,8 @@
      "scope",
      "location",
      "status",
-     "reason"
+     "reason",
+     "confidence"
     ],
     "properties": {
      "source": {
@@ -115,6 +120,7 @@
        {
         "enum": [
          "workspace_not_selected",
+         "same_file_as_home",
          "config_unreadable",
          "permission_denied",
          "invalid_config",
@@ -132,6 +138,9 @@
         "type": "null"
        }
       ]
+     },
+     "confidence": {
+      "const": "measured"
      }
     }
    }
@@ -143,7 +152,8 @@
     "additionalProperties": false,
     "required": [
      "family",
-     "found"
+     "found",
+     "confidence"
     ],
     "properties": {
      "family": {
@@ -164,6 +174,9 @@
        "not_in_searched_folders",
        "not_checked"
       ]
+     },
+     "confidence": {
+      "const": "measured"
      }
     }
    }
@@ -186,7 +199,8 @@
      "host",
      "secret",
      "literal_in",
-     "enabled"
+     "enabled",
+     "confidence"
     ],
     "properties": {
      "id": {
@@ -294,6 +308,9 @@
      },
      "enabled": {
       "type": "boolean"
+     },
+     "confidence": {
+      "const": "derived"
      }
     }
    }
@@ -310,7 +327,8 @@
      "scope",
      "profile",
      "key",
-     "value"
+     "value",
+     "confidence"
     ],
     "properties": {
      "id": {
@@ -354,6 +372,9 @@
      },
      "value": {
       "type": "string"
+     },
+     "confidence": {
+      "const": "measured"
      }
     }
    }
@@ -371,7 +392,8 @@
      "scope",
      "entry",
      "account_can_read",
-     "others_have_read_bits"
+     "others_have_read_bits",
+     "confidence"
     ],
     "properties": {
      "id": {
@@ -421,6 +443,9 @@
         "type": "null"
        }
       ]
+     },
+     "confidence": {
+      "const": "measured"
      }
     }
    }
