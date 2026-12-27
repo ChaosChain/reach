@@ -108,10 +108,35 @@ pub fn checked_path(path: &Path) -> Result<std::path::PathBuf, Miss> {
     Ok(p)
 }
 
+/// Follows links the system made, such as /tmp on a Mac. Refuses any other,
+/// so nobody else can point Reach somewhere unexpected.
+pub fn real_path(path: &Path) -> Result<std::path::PathBuf, Miss> {
+    let mut path = checked_path(path)?;
+    'again: for _ in 0..16 {
+        let mut done = std::path::PathBuf::new();
+        let mut rest = path.components();
+        while let Some(part) = rest.next() {
+            done.push(part);
+            let Ok(m) = std::fs::symlink_metadata(&done) else { continue };
+            if !m.file_type().is_symlink() {
+                continue;
+            }
+            if m.uid() != 0 {
+                return Err(Miss::Refused(Reason::SymlinkSkipped));
+            }
+            let to = std::fs::read_link(&done).map_err(|_| Miss::Refused(Reason::SymlinkSkipped))?;
+            path = checked_path(&done.parent().unwrap_or(Path::new("/")).join(to).join(rest.as_path()))?;
+            continue 'again;
+        }
+        return Ok(path);
+    }
+    Err(Miss::Refused(Reason::SymlinkSkipped))
+}
+
 /// O_NOFOLLOW on a multi-component path checks only its last name. Walk
 /// each directory separately, keeping the parent open until the next open.
 pub fn directory(path: &Path) -> Result<OwnedFd, Miss> {
-    let path = checked_path(path)?;
+    let path = real_path(path)?;
     let mut dir = open_at(libc::AT_FDCWD, c"/", FOLDER).map_err(|e| why(libc::AT_FDCWD, c"/", e))?;
     for part in path.components().skip(1) {
         let name = c_name(part.as_os_str())?;

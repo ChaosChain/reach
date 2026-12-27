@@ -153,9 +153,6 @@ pub fn gap(snap: &Snapshot, g: &Gap) -> (String, String) {
         return (format!("the {} tool, {} ({})", server_name(s), what.0, at(&s.source, None)), what.1.into());
     }
     let s = snap.setting(&g.subject);
-    if s.is_some_and(|s| s.key == "bash_allow") {
-        return (at(&g.source, None), "Bash rules overlap. Reach can’t tell which commands will run without asking.".into());
-    }
     let key = s.map(|s| s.key.clone()).unwrap_or_default();
     (format!("{} ({})", key, at(&g.source, s.and_then(|s| s.profile.as_deref()))), "Reach doesn’t recognise its value".into())
 }

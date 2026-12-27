@@ -26,9 +26,14 @@ Review first
 
 ## Get it
 
-For Macs with Apple silicon, download the zip from [Releases](https://github.com/ChaosChain/reach/releases/latest), unzip it and run `./reach`. Each release lists a SHA-256 checksum.
+For Macs with Apple silicon, download the zip from [Releases](https://github.com/ChaosChain/reach/releases/latest), unzip it, and run it from Terminal. Each release lists a SHA-256 checksum.
 
-On anything else, build it with Rust. Reach is built and tested with 1.97.1 on a Mac. It also compiles for Linux, where it hasn’t been tested yet.
+```sh
+cd ~/Downloads/reach-0.1.0-macos-arm64
+./reach
+```
+
+On anything else, including Linux, build it with Rust. Reach is tested with 1.97.1 on macOS and Linux.
 
 ```sh
 cargo build --release --locked
@@ -81,8 +86,6 @@ Claude Code, Codex, Cursor, VS Code, Gemini CLI, Claude Desktop, Cline and Winds
 - Whether a secret works, or whether a value with an unusual name and shape is one. A secret used as the name of a tool, package or host can show up in your private scan.
 - What a command-line option, a plugin or another settings file changes in a session.
 - Whether an agent can open a key file. It tells you whether your account can.
-
-Take a fresh baseline if you saved scans with the earlier ruleset. Reach now records confidence on each row and checks the full list of sources before sharing or comparing scans.
 
 A saved scan isn’t signed. Anyone who can edit the file can change it, so treat it as notes for yourself.
 

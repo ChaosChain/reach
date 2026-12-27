@@ -88,8 +88,7 @@ pub fn derive(coverage: &[Coverage], servers: &[Server], settings: &[Setting], c
             gap(GapKind::Address);
         }
     }
-    let restricted = bash_restrictions(settings).is_some();
-    gaps.extend(settings.iter().filter(|s| s.value == "unrecognised" || (restricted && s.key == "bash_allow")).map(|s| Gap { subject: s.id.clone(), source: s.source.clone(), kind: GapKind::Setting }));
+    gaps.extend(settings.iter().filter(|s| s.value == "unrecognised").map(|s| Gap { subject: s.id.clone(), source: s.source.clone(), kind: GapKind::Setting }));
 
     let index: HashMap<(Rule, &str), &Finding> = findings.iter().map(|f| ((f.rule, f.subject.as_str()), f)).collect();
     let find = |rule: Rule, subject: &str| index.get(&(rule, subject)).copied();

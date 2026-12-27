@@ -140,7 +140,7 @@ fn workspace(given: Option<&String>) -> Run<Option<PathBuf>> {
 fn fresh(ws: Option<PathBuf>) -> Run<Snapshot> {
     match scan::Options::from_environment(ws) {
         Ok(o) => Ok(scan::scan(&o)),
-        Err(code) => stop(1, code, "Reach couldn’t find your home folder. Check the HOME setting."),
+        Err(code) => stop(1, code, "Reach couldn’t use your home folder. Check the HOME setting, and that its path has no links."),
     }
 }
 
@@ -149,7 +149,7 @@ fn saved(path: &str) -> Run<Snapshot> {
     let refuse = |why: &str| stop(2, "saved_scan_unusable", format!("{}: {why}", words::plain_path(path)));
     let Ok(p) = read::checked_path(Path::new(path)) else { return refuse("Reach doesn’t open Git state.") };
     let Some(name) = p.file_name() else { return refuse("this isn’t a file name.") };
-    let Some(folder) = p.parent() else { return refuse("its folder wasn’t found.") };
+    let Some(Ok(folder)) = p.parent().map(read::real_path) else { return refuse("its folder is a link. Give the real folder.") };
     let full = folder.join(name);
     // Mac disks ignore case, so .NETRC is .netrc.
     let n = name.to_string_lossy().to_lowercase();
@@ -159,7 +159,7 @@ fn saved(path: &str) -> Run<Snapshot> {
     if key_folder || key_file || sources::is_ssh_key_name(&n) || sources::is_env_name(&n) {
         return refuse("Reach doesn’t open files where keys are kept.");
     }
-    let text = match Reader::default().text(folder, Path::new(name)) {
+    let text = match Reader::default().text(&folder, Path::new(name)) {
         Ok(t) => t,
         Err(Miss::Absent) => return refuse("it wasn’t found."),
         Err(Miss::Refused(r)) => return refuse(&format!("{}.", words::reason(r))),

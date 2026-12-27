@@ -98,13 +98,15 @@ fn a_bash_allow_entry_is_not_an_effective_permission() {
         let title = reach::words::finding(&s, &s.derived.findings[0]).title;
         assert!(!title.contains("can run any shell command"));
         assert!(title.contains(k) && title.contains("allow"), "{title}");
-        assert!(share::project(&s, None).is_none());
-        assert!(h.ok(3, &[]).contains(k));
+        assert!(h.ok(0, &[]).contains(k));
     }
-    h.put(".claude/settings.json", r#"{"permissions":{"allow":["Bash"],"deny":["Read"]}}"#);
-    assert!(share::project(&h.scan(), None).is_some());
-    h.put("repo/.claude/settings.json", r#"{"permissions":{"ask":["Bash(git *)"]}}"#);
-    assert!(share::project(&h.scan_in(&h.0.join("repo")), None).is_none());
+    // Narrowing the allow rule clears the finding, whatever the deny rules say.
+    h.put(".claude/settings.json", r#"{"permissions":{"allow":["Bash"],"deny":["Bash(rm *)"]}}"#);
+    h.ok(0, &["--save", "before.json"]);
+    h.put(".claude/settings.json", r#"{"permissions":{"allow":["Bash(npm test)"],"deny":["Bash(rm *)"]}}"#);
+    assert!(h.ok(0, &["diff", "--base", "before.json"]).contains("One finding cleared. None remain."));
+    h.ok(0, &["--save", "after.json"]);
+    h.ok(0, &["share", "--base", "before.json", "--from", "after.json", "--out", "card.png"]);
 }
 
 #[test]
@@ -169,4 +171,22 @@ fn conflicting_or_invalid_mcp_flags_are_not_a_disabled_server() {
     }
     h.put(".claude.json", &servers(r#""tool":{"url":"http://fixture.invalid","enabled":true,"disabled":false}"#));
     assert_eq!(rules(&h.scan()), ["mcp.http"]);
+}
+
+/// `/tmp` is a link on a Mac, and some systems link home folders.
+#[test]
+fn links_the_system_made_are_followed() {
+    use reach::read::real_path;
+    use std::path::Path;
+    let h = Home::new();
+    let own = h.0.join("own");
+    symlink("/", &own).unwrap();
+    assert!(real_path(&own.join("usr")).is_err());
+    assert!(real_path(Path::new("/tmp/.git/x")).is_err());
+    assert_eq!(real_path(Path::new("/tmp")).unwrap(), std::fs::canonicalize("/tmp").unwrap());
+    let file = format!("/tmp/reach-test-{}.json", std::process::id());
+    h.ok(0, &["--save", &file]);
+    h.ok(0, &["share", "--from", &file, "--json"]);
+    h.ok(1, &["--save", &file]);
+    std::fs::remove_file(&file).unwrap();
 }
