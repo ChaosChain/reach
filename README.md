@@ -1,10 +1,37 @@
 # Worldline Reach
 
-**See what you gave your AI agents’ tools access to.**
+**Your AI agents’ tools can hold your keys and change version by themselves. See which ones, in one command.**
 
-Reach reads the settings of the AI agents on your computer and tells you what to look at first: a tool that can change version by itself while holding your token, a secret written in a settings file, an agent that never asks before it acts. Make the change, scan again, and see what cleared.
+[![Tests](https://github.com/ChaosChain/reach/actions/workflows/test.yml/badge.svg)](https://github.com/ChaosChain/reach/actions/workflows/test.yml) [![Release](https://img.shields.io/github/v/release/ChaosChain/reach?color=black)](https://github.com/ChaosChain/reach/releases/latest) [![Apache-2.0](https://img.shields.io/badge/licence-Apache--2.0-black)](LICENSE)
 
-It runs on your computer. It uses no network and starts no program. It leaves out every value it recognises as a secret, so none is shown or saved.
+![Reach finds three problems, the settings are edited, and the next scan says: Three findings cleared. None remain.](assets/demo.gif)
+
+Reach reads the settings of Claude Code, Codex, Cursor, VS Code, Gemini CLI, Claude Desktop, Cline and Windsurf. It tells you what to look at first. Make the change, scan again, and see what cleared.
+
+- **It never starts your tools.** Some scanners launch each tool and connect to it. Reach only reads the settings files.
+- **Nothing leaves your computer.** There is no network code, no account and no tracking.
+- **It keeps secrets out of its results.** It leaves out every value it recognises as a secret.
+- **It changes nothing.** You make the edits. Reach shows whether they worked.
+
+## Get it
+
+**Mac with Apple silicon:** download the zip from [Releases](https://github.com/ChaosChain/reach/releases/latest), unzip it, and run it from Terminal. It’s signed and notarized, and each release lists a SHA-256 checksum.
+
+```sh
+cd ~/Downloads/reach-0.1.0-macos-arm64
+./reach
+```
+
+**Any Mac or Linux computer with [Rust](https://rustup.rs):**
+
+```sh
+cargo install --locked --git https://github.com/ChaosChain/reach
+reach
+```
+
+Reach is tested with Rust 1.97.1 on macOS and Linux.
+
+## What you see
 
 ```text
 $ reach
@@ -22,22 +49,6 @@ Review first
   Choose a version you trust, and move the secret out of the file.
 
   reach explain G-60d5a95a
-```
-
-## Get it
-
-For Macs with Apple silicon, download the zip from [Releases](https://github.com/ChaosChain/reach/releases/latest), unzip it, and run it from Terminal. Each release lists a SHA-256 checksum.
-
-```sh
-cd ~/Downloads/reach-0.1.0-macos-arm64
-./reach
-```
-
-On anything else, including Linux, build it with Rust. Reach is tested with 1.97.1 on macOS and Linux.
-
-```sh
-cargo build --release --locked
-./target/release/reach
 ```
 
 ## Use it
@@ -96,5 +107,9 @@ A saved scan isn’t signed. Anyone who can edit the file can change it, so trea
 ## Watching and limiting agents while they run
 
 Reach shows what your settings allow. [Worldline](https://getworldline.com) records what agents do and can stop them. Reach doesn’t need it.
+
+## Help make it better
+
+The most useful things to send are a settings file Reach misreads, with made-up names and keys, or [support for another agent](CONTRIBUTING.md). If Reach found something on your computer, a star helps other people find it.
 
 Licence: Apache-2.0. The bundled Geist Mono font is under the [SIL Open Font License](assets/GeistMono-OFL.txt).
