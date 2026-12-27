@@ -488,9 +488,10 @@ fn a_moved_settings_folder_makes_the_scan_partial() {
 #[test]
 fn a_closed_pipe_is_not_success() {
     let h = Home::new();
-    let mut c = h.command(&["scope"]).stdout(std::process::Stdio::piped()).spawn().unwrap();
-    drop(c.stdout.take());
-    assert_ne!(c.wait().unwrap().code(), Some(0));
+    // Close the reading end first, or a quick scan could finish before it closes.
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    assert_eq!(h.command(&["scope"]).stdout(writer).status().unwrap().code(), Some(1));
 }
 
 #[test]
