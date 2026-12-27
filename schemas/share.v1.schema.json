@@ -1,0 +1,83 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "title": "Worldline Reach share card, version 1",
+ "description": "Counts only. The only thing Reach offers for sharing.",
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "schema",
+  "mode",
+  "agent_configs",
+  "mcp_entries",
+  "findings"
+ ],
+ "properties": {
+  "schema": {
+   "const": "worldline.reach.share.v1"
+  },
+  "mode": {
+   "enum": [
+    "snapshot",
+    "comparison"
+   ]
+  },
+  "agent_configs": {
+   "type": "integer",
+   "minimum": 0,
+   "maximum": 100000
+  },
+  "mcp_entries": {
+   "type": "integer",
+   "minimum": 0,
+   "maximum": 100000
+  },
+  "findings": {
+   "type": "integer",
+   "minimum": 0,
+   "maximum": 100000
+  },
+  "previous_findings": {
+   "type": "integer",
+   "minimum": 0,
+   "maximum": 100000
+  },
+  "cleared": {
+   "type": "integer",
+   "minimum": 0,
+   "maximum": 100000
+  },
+  "added": {
+   "type": "integer",
+   "minimum": 0,
+   "maximum": 100000
+  },
+  "removed_with_subject": {
+   "type": "integer",
+   "minimum": 0,
+   "maximum": 100000
+  }
+ },
+ "if": {
+  "properties": {
+   "mode": {
+    "const": "comparison"
+   }
+  }
+ },
+ "then": {
+  "required": [
+   "previous_findings",
+   "cleared",
+   "added",
+   "removed_with_subject"
+  ]
+ },
+ "else": {
+  "properties": {
+   "previous_findings": false,
+   "cleared": false,
+   "added": false,
+   "removed_with_subject": false
+  }
+ }
+}

@@ -1,0 +1,11 @@
+{
+  "schema": "worldline.reach.share.v1",
+  "mode": "comparison",
+  "agent_configs": 2,
+  "mcp_entries": 2,
+  "findings": 1,
+  "previous_findings": 3,
+  "cleared": 2,
+  "added": 0,
+  "removed_with_subject": 0
+}

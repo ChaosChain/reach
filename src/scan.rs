@@ -1,0 +1,329 @@
+//! Runs the checks in `sources` and nothing else.
+use crate::model::*;
+use crate::parse;
+use crate::read::{Miss, Reader};
+use crate::rules;
+use crate::servers;
+use crate::sources::*;
+use serde_json::{Map, Value};
+use std::path::{Path, PathBuf};
+
+pub struct Options {
+    pub home: PathBuf,
+    /// A real, resolved folder the person named.
+    pub workspace: Option<PathBuf>,
+    pub managed_root: PathBuf,
+    pub program_dirs: Vec<PathBuf>,
+    /// Families whose files an environment setting has moved.
+    pub moved: Vec<(&'static str, Family)>,
+    pub now: String,
+}
+
+impl Options {
+    pub fn from_environment(workspace: Option<PathBuf>) -> Result<Options, &'static str> {
+        let home = std::env::var_os("HOME").map(PathBuf::from).filter(|h| h.is_absolute()).ok_or("home_not_set")?;
+        let home = std::fs::canonicalize(home).map_err(|_| "home_not_found")?;
+        let moved = MOVED_BY
+            .iter()
+            // Setting CLAUDE_CONFIG_DIR moves .claude.json even when it names the usual folder.
+            .filter(|(var, family, usual)| std::env::var_os(var).is_some_and(|v| !v.is_empty() && (*family == Family::ClaudeCode || Path::new(&v) != home.join(usual))))
+            .map(|(var, family, _)| (*var, *family))
+            .collect();
+        let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        Ok(Options { home, workspace, managed_root: MANAGED_ROOT.into(), program_dirs: SYSTEM_PROGRAM_DIRS.iter().map(PathBuf::from).collect(), moved, now: utc(secs) })
+    }
+}
+
+/// Seconds since 1970 as `2026-12-27T18:00:00Z`.
+pub fn utc(secs: u64) -> String {
+    let (days, rem) = ((secs / 86_400) as i64, secs % 86_400);
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let (d, m) = (doy - (153 * mp + 2) / 5 + 1, if mp < 10 { mp + 3 } else { mp - 9 });
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", rem / 3600, rem / 60 % 60, rem % 60)
+}
+
+pub fn shown(scope: Scope, rel: &str) -> String {
+    match scope {
+        Scope::User => format!("~/{rel}"),
+        Scope::Workspace => format!("<workspace>/{rel}"),
+        Scope::Managed => format!("{MANAGED_ROOT}/{rel}"),
+    }
+}
+
+#[derive(Default)]
+struct Rows {
+    coverage: Vec<Coverage>,
+    servers: Vec<Server>,
+    settings: Vec<Setting>,
+    credentials: Vec<Credential>,
+}
+
+impl Rows {
+    fn cover(&mut self, source: &str, family: Option<Family>, scope: Scope, location: String, status: Status, reason: Option<Reason>) {
+        self.coverage.push(Coverage { source: source.into(), family, scope, location, status, reason });
+    }
+
+    /// `Err` when the section exists but isn't a table of servers.
+    fn servers(&mut self, family: Family, source: &str, scope: Scope, section: Option<&Value>) -> Result<(), Reason> {
+        let table = match section {
+            None | Some(Value::Null) => return Ok(()),
+            Some(v) => v.as_object().ok_or(Reason::UnexpectedShape)?,
+        };
+        if table.len() > MAX_PER_SOURCE || self.servers.len() + table.len() > MAX_SERVERS {
+            return Err(Reason::ScanLimitReached);
+        }
+        for (i, (label, v)) in table.iter().enumerate() {
+            self.servers.push(servers::read(family, source, scope, label, i, v));
+        }
+        Ok(())
+    }
+
+    fn setting(&mut self, s: &Source, profile: Option<&str>, key: &str, value: &str) {
+        self.settings.push(Setting {
+            id: setting_id(s.family, s.key, s.scope, profile, key),
+            family: s.family,
+            source: s.key.into(),
+            scope: s.scope,
+            profile: profile.map(String::from),
+            key: key.into(),
+            value: value.into(),
+        });
+    }
+
+    fn claude_settings(&mut self, s: &Source, m: &Map<String, Value>) -> Result<(), Reason> {
+        let truth = |k: &str| match m.get(k) {
+            None | Some(Value::Null) => Ok(false),
+            Some(v) => v.as_bool().ok_or(Reason::UnexpectedShape),
+        };
+        if let Some(p) = m.get("permissions").filter(|p| !p.is_null()) {
+            let p = p.as_object().ok_or(Reason::UnexpectedShape)?;
+            if let Some(mode) = p.get("defaultMode") {
+                self.setting(s, None, "permission_mode", known(mode, &["default", "acceptEdits", "plan", "auto", "dontAsk", "bypassPermissions"]));
+            }
+            if p.get("disableBypassPermissionsMode").and_then(Value::as_str) == Some("disable") {
+                self.setting(s, None, "disable_bypass", "disable");
+            }
+            if let Some(a) = p.get("allow").filter(|a| !a.is_null()) {
+                if a.as_array().ok_or(Reason::UnexpectedShape)?.iter().filter_map(Value::as_str).any(every_command) {
+                    self.setting(s, None, "bash_allow", "every_command");
+                }
+            }
+        }
+        if truth("enableAllProjectMcpServers")? {
+            self.setting(s, None, "project_servers", "approved_automatically");
+        }
+        if truth("disableAllHooks")? {
+            self.setting(s, None, "hooks", "all_disabled");
+        }
+        Ok(())
+    }
+
+    fn codex(&mut self, s: &Source, m: &Map<String, Value>) -> Result<(), Reason> {
+        let mut tables = vec![(None, m)];
+        if let Some(p) = m.get("profiles") {
+            let p = p.as_object().ok_or(Reason::UnexpectedShape)?;
+            if p.len() > MAX_PER_SOURCE {
+                return Err(Reason::ScanLimitReached);
+            }
+            for (i, (name, t)) in p.iter().enumerate() {
+                let name = kept(name, i);
+                tables.push((Some(name), t.as_object().ok_or(Reason::UnexpectedShape)?));
+            }
+        }
+        for (profile, t) in tables {
+            if let Some(v) = t.get("sandbox_mode") {
+                self.setting(s, profile.as_deref(), "sandbox_mode", known(v, &["read-only", "workspace-write", "danger-full-access"]));
+            }
+            if let Some(v) = t.get("approval_policy") {
+                self.setting(s, profile.as_deref(), "approval_policy", if v.is_object() { "granular" } else { known(v, &["untrusted", "on-failure", "on-request", "never"]) });
+            }
+        }
+        self.servers(s.family, s.key, s.scope, m.get("mcp_servers"))
+    }
+}
+
+/// The name, or a numbered stand-in when it looks like a secret.
+fn kept(name: &str, i: usize) -> String {
+    servers::label(name).filter(|n| !n.contains(WITHHELD)).unwrap_or_else(|| format!("{WITHHELD} {}]", i + 1))
+}
+
+const MAX_PER_SOURCE: usize = 1000;
+const MAX_SERVERS: usize = 5000;
+
+fn known<'a>(v: &Value, set: &[&'a str]) -> &'a str {
+    v.as_str().and_then(|v| set.iter().find(|k| **k == v).copied()).unwrap_or("unrecognised")
+}
+
+/// `Bash`, `Bash(*)` and the like: no limit on the command.
+fn every_command(rule: &str) -> bool {
+    let rule = rule.trim();
+    rule == "Bash" || rule.strip_prefix("Bash(").and_then(|r| r.strip_suffix(')')).is_some_and(|r| matches!(r.trim(), "" | "*" | ":*" | "*:*" | "**"))
+}
+
+pub fn scan(o: &Options) -> Snapshot {
+    let reader = Reader::default();
+    let mut rows = Rows::default();
+    let root_of = |scope: Scope| match scope {
+        Scope::User => Some(o.home.as_path()),
+        Scope::Managed => Some(o.managed_root.as_path()),
+        Scope::Workspace => o.workspace.as_deref(),
+    };
+
+    for s in all() {
+        let rel = s.rel.to_string_lossy().into_owned();
+        let place = shown(s.scope, &rel);
+        let Some(root) = root_of(s.scope) else {
+            rows.cover(s.key, Some(s.family), s.scope, place, Status::OutOfScope, Some(Reason::WorkspaceNotSelected));
+            continue;
+        };
+        let parsed = reader.text(root, &s.rel).and_then(|t| if s.shape == Shape::CodexToml { parse::toml(&t) } else { parse::json(&t) }.map_err(Miss::Refused));
+        let state = s.shape == Shape::ClaudeState;
+        let result = match &parsed {
+            Err(Miss::Absent) => Err(None),
+            Err(Miss::Refused(r)) => Err(Some(*r)),
+            Ok(m) => match s.shape {
+                Shape::McpServers | Shape::ClaudeState => rows.servers(s.family, s.key, s.scope, m.get("mcpServers")),
+                Shape::VsCode => rows.servers(s.family, s.key, s.scope, m.get("servers")),
+                Shape::ClaudeSettings => rows.claude_settings(&s, m),
+                Shape::CodexToml => rows.codex(&s, m),
+            }
+            .map_err(Some),
+        };
+        let outcome = |r: &Result<(), Option<Reason>>| match r {
+            Ok(()) => (Status::Checked, None),
+            Err(None) => (Status::Absent, None),
+            Err(r) => (Status::Unavailable, *r),
+        };
+        let (status, reason) = outcome(&result);
+        if status == Status::Unavailable {
+            // A half-understood file must not look like a complete one.
+            rows.servers.retain(|x| x.source != s.key);
+            rows.settings.retain(|x| x.source != s.key);
+        }
+        rows.cover(s.key, Some(s.family), s.scope, place.clone(), status, reason);
+
+        if state {
+            let place = format!("{place} (entry for <workspace>)");
+            let Some(ws) = &o.workspace else {
+                rows.cover(CLAUDE_PROJECT, Some(s.family), Scope::Workspace, place, Status::OutOfScope, Some(Reason::WorkspaceNotSelected));
+                continue;
+            };
+            let result = match &parsed {
+                Err(Miss::Absent) => Err(None),
+                Err(Miss::Refused(r)) => Err(Some(*r)),
+                Ok(m) => match m.get("projects").map(Value::as_object) {
+                    None => Err(None),
+                    Some(None) => Err(Some(Reason::UnexpectedShape)),
+                    Some(Some(p)) => match p.get(&*ws.to_string_lossy()) {
+                        None => Err(None),
+                        Some(Value::Object(e)) => rows.servers(s.family, CLAUDE_PROJECT, Scope::Workspace, e.get("mcpServers")).map_err(Some),
+                        Some(_) => Err(Some(Reason::UnexpectedShape)),
+                    },
+                },
+            };
+            let (status, reason) = outcome(&result);
+            rows.cover(CLAUDE_PROJECT, Some(s.family), Scope::Workspace, place, status, reason);
+        }
+    }
+    for (var, family) in &o.moved {
+        rows.cover(&format!("{}.location", name_of(family)), None, Scope::User, format!("the folder set in {var}"), Status::Unavailable, Some(Reason::LocationOverride));
+    }
+
+    credentials(o, &reader, &mut rows);
+    let programs = PROGRAMS.iter().map(|(family, name)| Program { family: *family, found: if installed(o, name) { Found::Yes } else { Found::NotInSearchedFolders } }).collect();
+
+    rows.servers.sort_by(|a, b| (a.family, &a.source, &a.label, &a.id).cmp(&(b.family, &b.source, &b.label, &b.id)));
+    rows.settings.sort_by(|a, b| (a.family, &a.source, &a.profile, &a.key).cmp(&(b.family, &b.source, &b.profile, &b.key)));
+    let derived = rules::derive(&rows.coverage, &rows.servers, &rows.settings, &rows.credentials);
+    // SAFETY: getuid cannot fail.
+    let uid = unsafe { libc::getuid() }.to_string();
+    let ws = o.workspace.as_ref().map(|w| format!("folder:{}", w.to_string_lossy())).unwrap_or_default();
+    Snapshot {
+        header: Header {
+            schema: SCAN_SCHEMA.into(),
+            scanner_version: VERSION.into(),
+            ruleset_version: RULESET.into(),
+            identity_version: IDENTITY.into(),
+            observed_at: o.now.clone(),
+            platform: std::env::consts::OS.into(),
+            workspace_selected: o.workspace.is_some(),
+            scope_key: digest("reach.scope.1", &[&uid, &o.home.to_string_lossy(), &ws]),
+        },
+        coverage: rows.coverage,
+        programs,
+        servers: rows.servers,
+        settings: rows.settings,
+        credentials: rows.credentials,
+        derived,
+    }
+}
+
+fn credentials(o: &Options, reader: &Reader, rows: &mut Rows) {
+    let add = |rows: &mut Rows, root: &Path, scope: Scope, source: &str, kind: &str, rel: &str, i: usize| -> Result<(), Reason> {
+        match reader.candidate(root, Path::new(rel)) {
+            Err(Miss::Absent) => Ok(()),
+            Err(Miss::Refused(r)) => Err(r),
+            Ok(c) => {
+                let folder = rel.rsplit_once('/').map(|(f, _)| format!("{f}/")).unwrap_or_default();
+                let name = rel.rsplit('/').next().unwrap_or(rel);
+                let location = shown(scope, &format!("{folder}{}", kept(name, i)));
+                rows.credentials.push(Credential {
+                    id: credential_id(scope, &location),
+                    source: source.into(),
+                    kind: kind.into(),
+                    location,
+                    scope,
+                    entry: c.entry,
+                    account_can_read: c.account_can_read,
+                    others_have_read_bits: c.others_have_read_bits,
+                });
+                Ok(())
+            }
+        }
+    };
+    for (kind, rel) in CREDENTIALS {
+        let source = format!("credentials.{rel}");
+        let before = rows.credentials.len();
+        let r = add(rows, &o.home, Scope::User, &source, kind, rel, 0);
+        let status = if r.is_err() { Status::Unavailable } else if rows.credentials.len() > before { Status::Checked } else { Status::Absent };
+        rows.cover(&source, None, Scope::User, shown(Scope::User, rel), status, r.err());
+    }
+    let listed = |rows: &mut Rows, root: Option<&Path>, scope: Scope, source: &str, kind: &str, folder: &str, pattern: &str, want: fn(&str) -> bool| {
+        let place = shown(scope, pattern);
+        let Some(root) = root else { return rows.cover(source, None, scope, place, Status::OutOfScope, Some(Reason::WorkspaceNotSelected)) };
+        let (status, reason) = match reader.names(root, Path::new(folder)) {
+            Err(Miss::Absent) => (Status::Absent, None),
+            Err(Miss::Refused(r)) => (Status::Unavailable, Some(r)),
+            Ok(names) => {
+                let mut failed = None;
+                for (i, n) in names.iter().filter(|n| want(n)).enumerate() {
+                    let rel = if folder == "." { n.clone() } else { format!("{folder}/{n}") };
+                    failed = add(rows, root, scope, source, kind, &rel, i).err().or(failed);
+                }
+                (if failed.is_some() { Status::Unavailable } else { Status::Checked }, failed)
+            }
+        };
+        rows.cover(source, None, scope, place, status, reason);
+    };
+    listed(rows, Some(&o.home), Scope::User, "credentials.ssh", "ssh", ".ssh", ".ssh/id_*, *.pem, *.key", is_ssh_key_name);
+    listed(rows, o.workspace.as_deref(), Scope::Workspace, "credentials.workspace_env", "env", ".", ".env, .env.*", is_env_name);
+}
+
+/// A runnable file with the agent's name in a known folder. Never run.
+fn installed(o: &Options, name: &str) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    let runnable = |p: PathBuf| std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0);
+    if o.program_dirs.iter().any(|d| runnable(d.join(name))) {
+        return true;
+    }
+    PROGRAM_DIRS.iter().any(|d| match d.split_once("/*/") {
+        None => runnable(o.home.join(d).join(name)),
+        Some((versions, bin)) => std::fs::read_dir(o.home.join(versions)).is_ok_and(|l| l.flatten().take(64).any(|v| runnable(v.path().join(bin).join(name)))),
+    })
+}

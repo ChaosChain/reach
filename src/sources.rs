@@ -1,0 +1,115 @@
+//! Every place Reach looks, and nothing else. `reach scope` prints this list.
+use crate::model::{Family, Scope};
+use std::path::PathBuf;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shape {
+    /// `mcpServers` at the top level.
+    McpServers,
+    /// `servers` at the top level.
+    VsCode,
+    ClaudeState,
+    ClaudeSettings,
+    CodexToml,
+}
+
+pub struct Source {
+    pub key: &'static str,
+    pub family: Family,
+    pub scope: Scope,
+    pub shape: Shape,
+    pub rel: PathBuf,
+}
+
+#[cfg(target_os = "macos")]
+pub const APPS: &str = "Library/Application Support";
+#[cfg(not(target_os = "macos"))]
+pub const APPS: &str = ".config";
+#[cfg(target_os = "macos")]
+pub const MANAGED_ROOT: &str = "/Library/Application Support/ClaudeCode";
+#[cfg(not(target_os = "macos"))]
+pub const MANAGED_ROOT: &str = "/etc/claude-code";
+
+pub fn all() -> Vec<Source> {
+    use Family::*;
+    use Scope::*;
+    use Shape::*;
+    let s = |key, family, scope, shape, rel: String| Source { key, family, scope, shape, rel: rel.into() };
+    let home = |r: &str| r.to_string();
+    let apps = |r: &str| format!("{APPS}/{r}");
+    vec![
+        s("claude_code.state", ClaudeCode, User, ClaudeState, home(".claude.json")),
+        s("claude_code.settings", ClaudeCode, User, ClaudeSettings, home(".claude/settings.json")),
+        s("claude_code.managed_settings", ClaudeCode, Managed, ClaudeSettings, home("managed-settings.json")),
+        s("claude_code.managed_mcp", ClaudeCode, Managed, McpServers, home("managed-mcp.json")),
+        s("claude_code.workspace_mcp", ClaudeCode, Workspace, McpServers, home(".mcp.json")),
+        s("claude_code.workspace_settings", ClaudeCode, Workspace, ClaudeSettings, home(".claude/settings.json")),
+        s("claude_code.workspace_local_settings", ClaudeCode, Workspace, ClaudeSettings, home(".claude/settings.local.json")),
+        s("codex.config", Codex, User, CodexToml, home(".codex/config.toml")),
+        s("codex.workspace_config", Codex, Workspace, CodexToml, home(".codex/config.toml")),
+        s("cursor.mcp", Cursor, User, McpServers, home(".cursor/mcp.json")),
+        s("cursor.workspace_mcp", Cursor, Workspace, McpServers, home(".cursor/mcp.json")),
+        s("vs_code.mcp", Family::VsCode, User, Shape::VsCode, apps("Code/User/mcp.json")),
+        s("vs_code.workspace_mcp", Family::VsCode, Workspace, Shape::VsCode, home(".vscode/mcp.json")),
+        s("gemini_cli.settings", GeminiCli, User, McpServers, home(".gemini/settings.json")),
+        s("gemini_cli.workspace_settings", GeminiCli, Workspace, McpServers, home(".gemini/settings.json")),
+        s("claude_desktop.config", ClaudeDesktop, User, McpServers, apps("Claude/claude_desktop_config.json")),
+        s("cline.mcp", Cline, User, McpServers, apps("Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json")),
+        s("windsurf.mcp", Windsurf, User, McpServers, home(".codeium/windsurf/mcp_config.json")),
+    ]
+}
+
+/// The entry for one project inside `~/.claude.json`.
+pub const CLAUDE_PROJECT: &str = "claude_code.state_project";
+
+/// Settings that move an agent's files somewhere Reach does not look.
+pub const MOVED_BY: [(&str, Family, &str); 2] = [("CLAUDE_CONFIG_DIR", Family::ClaudeCode, ".claude"), ("CODEX_HOME", Family::Codex, ".codex")];
+
+/// (kind, path under home). Metadata only.
+pub const CREDENTIALS: [(&str, &str); 15] = [
+    ("aws", ".aws/credentials"),
+    ("aws_config", ".aws/config"),
+    ("aws_sso", ".aws/sso/cache"),
+    ("github_cli", ".config/gh/hosts.yml"),
+    ("kubernetes", ".kube/config"),
+    ("google_cloud", ".config/gcloud/application_default_credentials.json"),
+    ("google_cloud", ".config/gcloud/credentials.db"),
+    ("azure", ".azure/msal_token_cache.json"),
+    ("docker", ".docker/config.json"),
+    ("npm", ".npmrc"),
+    ("pypi", ".pypirc"),
+    ("netrc", ".netrc"),
+    ("git", ".git-credentials"),
+    ("claude_code", ".claude/.credentials.json"),
+    ("codex", ".codex/auth.json"),
+];
+
+pub fn is_ssh_key_name(n: &str) -> bool {
+    (n.starts_with("id_") && !n.ends_with(".pub")) || n.ends_with(".pem") || n.ends_with(".key")
+}
+pub fn is_env_name(n: &str) -> bool {
+    (n == ".env" || n.starts_with(".env.")) && ![".example", ".sample", ".template", ".dist"].iter().any(|s| n.ends_with(s))
+}
+
+/// Folders that hold agent programs, under home. `*` stands for one version.
+pub const PROGRAM_DIRS: [&str; 17] = [
+    ".local/bin",
+    ".claude/local",
+    ".volta/bin",
+    ".asdf/shims",
+    ".local/share/mise/shims",
+    ".npm-global/bin",
+    ".npm-packages/bin",
+    ".bun/bin",
+    ".yarn/bin",
+    ".cargo/bin",
+    "Library/pnpm",
+    ".local/share/pnpm",
+    ".nvm/versions/node/*/bin",
+    ".fnm/node-versions/*/installation/bin",
+    ".local/share/fnm/node-versions/*/installation/bin",
+    ".asdf/installs/nodejs/*/bin",
+    ".local/share/mise/installs/node/*/bin",
+];
+pub const SYSTEM_PROGRAM_DIRS: [&str; 3] = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"];
+pub const PROGRAMS: [(Family, &str); 2] = [(Family::ClaudeCode, "claude"), (Family::Codex, "codex")];

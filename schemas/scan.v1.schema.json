@@ -1,0 +1,646 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "title": "Worldline Reach scan, version 1",
+ "description": "Private. Can include tool names and internal hosts. Unsigned: it describes a scan and doesn't prove one took place.",
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "header",
+  "coverage",
+  "programs",
+  "servers",
+  "settings",
+  "credentials",
+  "derived"
+ ],
+ "properties": {
+  "header": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "schema",
+    "scanner_version",
+    "ruleset_version",
+    "identity_version",
+    "observed_at",
+    "platform",
+    "workspace_selected",
+    "scope_key"
+   ],
+   "properties": {
+    "schema": {
+     "const": "worldline.reach.scan.v1"
+    },
+    "scanner_version": {
+     "type": "string"
+    },
+    "ruleset_version": {
+     "const": "1"
+    },
+    "identity_version": {
+     "const": "1"
+    },
+    "observed_at": {
+     "type": "string",
+     "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\dZ$"
+    },
+    "platform": {
+     "type": "string"
+    },
+    "workspace_selected": {
+     "type": "boolean"
+    },
+    "scope_key": {
+     "type": "string",
+     "pattern": "^[0-9a-f]{32}$"
+    }
+   }
+  },
+  "coverage": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "source",
+     "family",
+     "scope",
+     "location",
+     "status",
+     "reason"
+    ],
+    "properties": {
+     "source": {
+      "type": "string"
+     },
+     "family": {
+      "anyOf": [
+       {
+        "enum": [
+         "claude_code",
+         "codex",
+         "cursor",
+         "vs_code",
+         "gemini_cli",
+         "claude_desktop",
+         "cline",
+         "windsurf"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "scope": {
+      "enum": [
+       "user",
+       "managed",
+       "workspace"
+      ]
+     },
+     "location": {
+      "type": "string"
+     },
+     "status": {
+      "enum": [
+       "checked",
+       "absent",
+       "out_of_scope",
+       "unavailable"
+      ]
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "enum": [
+         "workspace_not_selected",
+         "config_unreadable",
+         "permission_denied",
+         "invalid_config",
+         "unexpected_shape",
+         "duplicate_key",
+         "symlink_skipped",
+         "hard_link_skipped",
+         "not_a_regular_file",
+         "scan_limit_reached",
+         "changed_while_reading",
+         "location_override"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    }
+   }
+  },
+  "programs": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "family",
+     "found"
+    ],
+    "properties": {
+     "family": {
+      "enum": [
+       "claude_code",
+       "codex",
+       "cursor",
+       "vs_code",
+       "gemini_cli",
+       "claude_desktop",
+       "cline",
+       "windsurf"
+      ]
+     },
+     "found": {
+      "enum": [
+       "yes",
+       "not_in_searched_folders",
+       "not_checked"
+      ]
+     }
+    }
+   }
+  },
+  "servers": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "id",
+     "family",
+     "source",
+     "scope",
+     "label",
+     "runs",
+     "package",
+     "pin",
+     "scheme",
+     "host",
+     "secret",
+     "literal_in",
+     "enabled"
+    ],
+    "properties": {
+     "id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$"
+     },
+     "family": {
+      "enum": [
+       "claude_code",
+       "codex",
+       "cursor",
+       "vs_code",
+       "gemini_cli",
+       "claude_desktop",
+       "cline",
+       "windsurf"
+      ]
+     },
+     "source": {
+      "type": "string"
+     },
+     "scope": {
+      "enum": [
+       "user",
+       "managed",
+       "workspace"
+      ]
+     },
+     "label": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "runs": {
+      "enum": [
+       "npm",
+       "pypi",
+       "docker",
+       "program",
+       "remote",
+       "unknown"
+      ]
+     },
+     "package": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "pin": {
+      "enum": [
+       "fixed",
+       "mutable",
+       "not_applicable",
+       "unknown"
+      ]
+     },
+     "scheme": {
+      "anyOf": [
+       {
+        "enum": [
+         "http",
+         "https",
+         "other",
+         "unknown"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "host": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "secret": {
+      "enum": [
+       "none",
+       "reference",
+       "literal",
+       "unclear"
+      ]
+     },
+     "literal_in": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "enabled": {
+      "type": "boolean"
+     }
+    }
+   }
+  },
+  "settings": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "id",
+     "family",
+     "source",
+     "scope",
+     "profile",
+     "key",
+     "value"
+    ],
+    "properties": {
+     "id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$"
+     },
+     "family": {
+      "enum": [
+       "claude_code",
+       "codex",
+       "cursor",
+       "vs_code",
+       "gemini_cli",
+       "claude_desktop",
+       "cline",
+       "windsurf"
+      ]
+     },
+     "source": {
+      "type": "string"
+     },
+     "scope": {
+      "enum": [
+       "user",
+       "managed",
+       "workspace"
+      ]
+     },
+     "profile": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "key": {
+      "type": "string"
+     },
+     "value": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  "credentials": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "id",
+     "source",
+     "kind",
+     "location",
+     "scope",
+     "entry",
+     "account_can_read",
+     "others_have_read_bits"
+    ],
+    "properties": {
+     "id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$"
+     },
+     "source": {
+      "type": "string"
+     },
+     "kind": {
+      "type": "string"
+     },
+     "location": {
+      "type": "string"
+     },
+     "scope": {
+      "enum": [
+       "user",
+       "managed",
+       "workspace"
+      ]
+     },
+     "entry": {
+      "enum": [
+       "file",
+       "directory",
+       "link",
+       "other"
+      ]
+     },
+     "account_can_read": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "others_have_read_bits": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    }
+   }
+  },
+  "derived": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "destinations",
+    "findings",
+    "groups",
+    "totals",
+    "empty",
+    "gaps"
+   ],
+   "properties": {
+    "destinations": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "host",
+       "kind",
+       "confidence",
+       "servers"
+      ],
+      "properties": {
+       "host": {
+        "type": "string"
+       },
+       "kind": {
+        "enum": [
+         "configured",
+         "possible"
+        ]
+       },
+       "confidence": {
+        "enum": [
+         "measured",
+         "derived",
+         "heuristic"
+        ]
+       },
+       "servers": {
+        "type": "array",
+        "items": {
+         "type": "string",
+         "pattern": "^[0-9a-f]{32}$"
+        }
+       }
+      }
+     }
+    },
+    "findings": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "id",
+       "rule",
+       "subject",
+       "source",
+       "priority",
+       "confidence"
+      ],
+      "properties": {
+       "id": {
+        "type": "string",
+        "pattern": "^R-[0-9a-f]{32}$"
+       },
+       "rule": {
+        "enum": [
+         "claude.auto_mcp",
+         "claude.bypass",
+         "claude.hooks_disabled",
+         "claude.shell",
+         "codex.full_access",
+         "codex.no_approval",
+         "credential.broad_mode",
+         "mcp.http",
+         "mcp.inline_secret",
+         "mcp.unpinned"
+        ]
+       },
+       "subject": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{32}$"
+       },
+       "source": {
+        "type": "string"
+       },
+       "priority": {
+        "enum": [
+         "high",
+         "review"
+        ]
+       },
+       "confidence": {
+        "enum": [
+         "measured",
+         "derived",
+         "heuristic"
+        ]
+       }
+      }
+     }
+    },
+    "groups": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "id",
+       "kind",
+       "findings"
+      ],
+      "properties": {
+       "id": {
+        "type": "string",
+        "pattern": "^G-[0-9a-f]{32}$"
+       },
+       "kind": {
+        "enum": [
+         "secret_with_mutable_package",
+         "secret_over_http",
+         "codex_without_limits"
+        ]
+       },
+       "findings": {
+        "type": "array",
+        "items": {
+         "type": "string",
+         "pattern": "^R-[0-9a-f]{32}$"
+        },
+        "minItems": 2,
+        "maxItems": 2
+       }
+      }
+     }
+    },
+    "totals": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "agent_configs",
+      "mcp_entries",
+      "findings",
+      "incomplete_checks"
+     ],
+     "properties": {
+      "agent_configs": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "mcp_entries": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "findings": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "incomplete_checks": {
+       "type": "integer",
+       "minimum": 0
+      }
+     }
+    },
+    "empty": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "section",
+       "outcome"
+      ],
+      "properties": {
+       "section": {
+        "type": "string"
+       },
+       "outcome": {
+        "type": "string"
+       }
+      }
+     }
+    },
+    "gaps": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "subject",
+       "source",
+       "kind"
+      ],
+      "properties": {
+       "subject": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{32}$"
+       },
+       "source": {
+        "type": "string"
+       },
+       "kind": {
+        "enum": [
+         "version",
+         "address",
+         "secret",
+         "setting"
+        ]
+       }
+      }
+     }
+    }
+   }
+  }
+ }
+}

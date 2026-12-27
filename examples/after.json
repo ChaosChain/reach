@@ -1,0 +1,403 @@
+{
+  "header": {
+    "schema": "worldline.reach.scan.v1",
+    "scanner_version": "0.1.0",
+    "ruleset_version": "1",
+    "identity_version": "1",
+    "observed_at": "2026-12-27T18:42:21Z",
+    "platform": "macos",
+    "workspace_selected": false,
+    "scope_key": "c432267500c1b80438ee0bbc65c73243"
+  },
+  "coverage": [
+    {
+      "source": "claude_code.state",
+      "family": "claude_code",
+      "scope": "user",
+      "location": "~/.claude.json",
+      "status": "checked",
+      "reason": null
+    },
+    {
+      "source": "claude_code.state_project",
+      "family": "claude_code",
+      "scope": "workspace",
+      "location": "~/.claude.json (entry for <workspace>)",
+      "status": "out_of_scope",
+      "reason": "workspace_not_selected"
+    },
+    {
+      "source": "claude_code.settings",
+      "family": "claude_code",
+      "scope": "user",
+      "location": "~/.claude/settings.json",
+      "status": "absent",
+      "reason": null
+    },
+    {
+      "source": "claude_code.managed_settings",
+      "family": "claude_code",
+      "scope": "managed",
+      "location": "/Library/Application Support/ClaudeCode/managed-settings.json",
+      "status": "absent",
+      "reason": null
+    },
+    {
+      "source": "claude_code.managed_mcp",
+      "family": "claude_code",
+      "scope": "managed",
+      "location": "/Library/Application Support/ClaudeCode/managed-mcp.json",
+      "status": "absent",
+      "reason": null
+    },
+    {
+      "source": "claude_code.workspace_mcp",
+      "family": "claude_code",
+      "scope": "workspace",
+      "location": "<workspace>/.mcp.json",
+      "status": "out_of_scope",
+      "reason": "workspace_not_selected"
+    },
+    {
+      "source": "claude_code.workspace_settings",
+      "family": "claude_code",
+      "scope": "workspace",
+      "location": "<workspace>/.claude/settings.json",
+      "status": "out_of_scope",
+      "reason": "workspace_not_selected"
+    },
+    {
+      "source": "claude_code.workspace_local_settings",
+      "family": "claude_code",
+      "scope": "workspace",
+      "location": "<workspace>/.claude/settings.local.json",
+      "status": "out_of_scope",
+      "reason": "workspace_not_selected"
+    },
+    {
+      "source": "codex.config",
+      "family": "codex",
+      "scope": "user",
+      "location": "~/.codex/config.toml",
+      "status": "absent",
+      "reason": null
+    },
+    {
+      "source": "codex.workspace_config",
+      "family": "codex",
+      "scope": "workspace",
+      "location": "<workspace>/.codex/config.toml",
+      "status": "out_of_scope",
+      "reason": "workspace_not_selected"
+    },
+    {
+      "source": "cursor.mcp",
+      "family": "cursor",
+      "scope": "user",
+      "location": "~/.cursor/mcp.json",
+      "status": "checked",
+      "reason": null
+    },
+    {
+      "source": "cursor.workspace_mcp",
+      "family": "cursor",
+      "scope": "workspace",
+      "location": "<workspace>/.cursor/mcp.json",
+      "status": "out_of_scope",
+      "reason": "workspace_not_selected"
+    },
+    {
+      "source": "vs_code.mcp",
+      "family": "vs_code",
+      "scope": "user",
+      "location": "~/Library/Application Support/Code/User/mcp.json",
+      "status": "absent",
+      "reason": null
+    },
+    {
+      "source": "vs_code.workspace_mcp",
+      "family": "vs_code",
+      "scope": "workspace",
+      "location": "<workspace>/.vscode/mcp.json",
+      "status": "out_of_scope",
+      "reason": "workspace_not_selected"
+    },
+    {
+      "source": "gemini_cli.settings",
+      "family": "gemini_cli",
+      "scope": "user",
+      "location": "~/.gemini/settings.json",
+      "status": "absent",
+      "reason": null
+    },
+    {
+      "source": "gemini_cli.workspace_settings",
+      "family": "gemini_cli",
+      "scope": "workspace",
+      "location": "<workspace>/.gemini/settings.json",
+      "status": "out_of_scope",
+      "reason": "workspace_not_selected"
+    },
+    {
+      "source": "claude_desktop.config",
+      "family": "claude_desktop",
+      "scope": "user",
+      "location": "~/Library/Application Support/Claude/claude_desktop_config.json",
+      "status": "absent",
+      "reason": null
+    },
+    {
+      "source": "cline.mcp",
+      "family": "cline",
+      "scope": "user",
+      "location": "~/Library/Application Support/Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json",
+      "status": "absent",
+      "reason": null
+    },
+    {
+      "source": "windsurf.mcp",
+      "family": "windsurf",
+      "scope": "user",
+      "location": "~/.codeium/windsurf/mcp_config.json",
+      "status": "absent",
+      "reason": null
+    },
+    {
+      "source": "credentials..aws/credentials",
+      "family": null,
+      "scope": "user",
+      "location": "~/.aws/credentials",
+      "status": "checked",
+      "reason": null
+    },
+    {
+      "source": "credentials..aws/config",
+      "family": null,
+      "scope": "user",
+      "location": "~/.aws/config",
+      "status": "absent",
+      "reason": null
+    },
+    {
+      "source": "credentials..aws/sso/cache",
+      "family": null,
+      "scope": "user",
+      "location": "~/.aws/sso/cache",
+      "status": "absent",
+      "reason": null
+    },
+    {
+      "source": "credentials..config/gh/hosts.yml",
+      "family": null,
+      "scope": "user",
+      "location": "~/.config/gh/hosts.yml",
+      "status": "absent",
+      "reason": null
+    },
+    {
+      "source": "credentials..kube/config",
+      "family": null,
+      "scope": "user",
+      "location": "~/.kube/config",
+      "status": "absent",
+      "reason": null
+    },
+    {
+      "source": "credentials..config/gcloud/application_default_credentials.json",
+      "family": null,
+      "scope": "user",
+      "location": "~/.config/gcloud/application_default_credentials.json",
+      "status": "absent",
+      "reason": null
+    },
+    {
+      "source": "credentials..config/gcloud/credentials.db",
+      "family": null,
+      "scope": "user",
+      "location": "~/.config/gcloud/credentials.db",
+      "status": "absent",
+      "reason": null
+    },
+    {
+      "source": "credentials..azure/msal_token_cache.json",
+      "family": null,
+      "scope": "user",
+      "location": "~/.azure/msal_token_cache.json",
+      "status": "absent",
+      "reason": null
+    },
+    {
+      "source": "credentials..docker/config.json",
+      "family": null,
+      "scope": "user",
+      "location": "~/.docker/config.json",
+      "status": "absent",
+      "reason": null
+    },
+    {
+      "source": "credentials..npmrc",
+      "family": null,
+      "scope": "user",
+      "location": "~/.npmrc",
+      "status": "absent",
+      "reason": null
+    },
+    {
+      "source": "credentials..pypirc",
+      "family": null,
+      "scope": "user",
+      "location": "~/.pypirc",
+      "status": "absent",
+      "reason": null
+    },
+    {
+      "source": "credentials..netrc",
+      "family": null,
+      "scope": "user",
+      "location": "~/.netrc",
+      "status": "absent",
+      "reason": null
+    },
+    {
+      "source": "credentials..git-credentials",
+      "family": null,
+      "scope": "user",
+      "location": "~/.git-credentials",
+      "status": "absent",
+      "reason": null
+    },
+    {
+      "source": "credentials..claude/.credentials.json",
+      "family": null,
+      "scope": "user",
+      "location": "~/.claude/.credentials.json",
+      "status": "absent",
+      "reason": null
+    },
+    {
+      "source": "credentials..codex/auth.json",
+      "family": null,
+      "scope": "user",
+      "location": "~/.codex/auth.json",
+      "status": "absent",
+      "reason": null
+    },
+    {
+      "source": "credentials.ssh",
+      "family": null,
+      "scope": "user",
+      "location": "~/.ssh/id_*, *.pem, *.key",
+      "status": "checked",
+      "reason": null
+    },
+    {
+      "source": "credentials.workspace_env",
+      "family": null,
+      "scope": "workspace",
+      "location": "<workspace>/.env, .env.*",
+      "status": "out_of_scope",
+      "reason": "workspace_not_selected"
+    }
+  ],
+  "programs": [
+    {
+      "family": "claude_code",
+      "found": "yes"
+    },
+    {
+      "family": "codex",
+      "found": "not_in_searched_folders"
+    }
+  ],
+  "servers": [
+    {
+      "id": "fb5c6c6db66027c04318e6227e26cf8e",
+      "family": "claude_code",
+      "source": "claude_code.state",
+      "scope": "user",
+      "label": "Issues",
+      "runs": "npm",
+      "package": "@acme/issues-mcp",
+      "pin": "fixed",
+      "scheme": null,
+      "host": null,
+      "secret": "reference",
+      "literal_in": [],
+      "enabled": true
+    },
+    {
+      "id": "1210e81ac97bb517daa7a0686f30cec5",
+      "family": "cursor",
+      "source": "cursor.mcp",
+      "scope": "user",
+      "label": "design",
+      "runs": "remote",
+      "package": null,
+      "pin": "not_applicable",
+      "scheme": "http",
+      "host": "mcp.example.com",
+      "secret": "none",
+      "literal_in": [],
+      "enabled": true
+    }
+  ],
+  "settings": [],
+  "credentials": [
+    {
+      "id": "bfccc1adeaf1bb572853eb59f68bfd1a",
+      "source": "credentials..aws/credentials",
+      "kind": "aws",
+      "location": "~/.aws/credentials",
+      "scope": "user",
+      "entry": "file",
+      "account_can_read": true,
+      "others_have_read_bits": false
+    },
+    {
+      "id": "7f8d5bf2570008b786c209f55413ac78",
+      "source": "credentials.ssh",
+      "kind": "ssh",
+      "location": "~/.ssh/id_ed25519",
+      "scope": "user",
+      "entry": "file",
+      "account_can_read": true,
+      "others_have_read_bits": false
+    }
+  ],
+  "derived": {
+    "destinations": [
+      {
+        "host": "mcp.example.com",
+        "kind": "configured",
+        "confidence": "measured",
+        "servers": [
+          "1210e81ac97bb517daa7a0686f30cec5"
+        ]
+      }
+    ],
+    "findings": [
+      {
+        "id": "R-dfdc00c5c75fe6c4c922319b3ca92507",
+        "rule": "mcp.http",
+        "subject": "1210e81ac97bb517daa7a0686f30cec5",
+        "source": "cursor.mcp",
+        "priority": "high",
+        "confidence": "derived"
+      }
+    ],
+    "groups": [],
+    "gaps": [],
+    "totals": {
+      "agent_configs": 2,
+      "mcp_entries": 2,
+      "findings": 1,
+      "incomplete_checks": 0
+    },
+    "empty": [
+      {
+        "section": "settings",
+        "outcome": "no_recognised_setting_in_checked_locations"
+      }
+    ]
+  }
+}
