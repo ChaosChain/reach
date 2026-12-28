@@ -2,7 +2,7 @@ use reach::compare::{self, Comparison, Mismatch};
 use reach::model::*;
 use reach::read::{self, Miss, Reader};
 use reach::terminal::{self, Style};
-use reach::{card, report, scan, share, sources, words};
+use reach::{card, report, scan, sends, share, sources, words};
 use serde_json::json;
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
@@ -12,6 +12,7 @@ Reads settings on this computer. Runs nothing, sends nothing.
 
   reach [scan] [--workspace DIR] [--save FILE] [--json]
   reach explain ID [--from FILE | --workspace DIR] [--json]
+  reach sends [--from FILE | --workspace DIR] [--json]   what your agents send home
   reach diff --base FILE [--from FILE | --workspace DIR] [--json]
   reach report --from FILE [--base FILE] --out FILE.html
   reach share --from FILE [--base FILE] [--json | --out FILE.png]
@@ -64,6 +65,7 @@ fn parse(raw: Vec<String>) -> Run<Args> {
             match a.command.as_str() {
                 "scan" => &["--workspace", "--save", "--json"],
                 "explain" => &["--from", "--workspace", "--json"],
+                "sends" => &["--from", "--workspace", "--json"],
                 "diff" => &["--base", "--from", "--workspace", "--json"],
                 "report" => &["--from", "--base", "--out"],
                 "share" => &["--from", "--base", "--json", "--out"],
@@ -326,6 +328,19 @@ fn run(a: &Args) -> Run<i32> {
                 say(&terminal::explain(&s, &item, &st, again))?;
             }
             Ok(part(&s))
+        }
+        "sends" => {
+            let s = match &a.from {
+                Some(f) => saved(f)?,
+                None => fresh(workspace(a.workspace.as_ref())?)?,
+            };
+            if a.json {
+                let missing = sends::not_covered(&s);
+                say_json(&json!({"schema": "worldline.reach.sends.v1", "sends": s.derived.sends, "not_covered": missing, "limits": words::SENDS_LIMITS}))?;
+            } else {
+                say(&terminal::sends(&s, &st))?;
+            }
+            Ok(if s.derived.sends.iter().any(|x| x.state == Sending::Unknown) { 3 } else { 0 })
         }
         "diff" => {
             let ws = workspace(a.workspace.as_ref())?;

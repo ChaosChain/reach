@@ -111,7 +111,7 @@ fn changes(o: &mut String, before: &Snapshot, after: &Snapshot, c: &Comparison) 
 }
 
 fn agents(o: &mut String, s: &Snapshot) {
-    let mut families: BTreeSet<Family> = s.coverage.iter().filter(|c| matches!(c.status, Status::Checked | Status::Unavailable)).filter_map(|c| c.family).collect();
+    let mut families: BTreeSet<Family> = s.coverage.iter().filter(|c| matches!(c.status, Status::Checked | Status::Unavailable) && c.source != crate::sources::VS_CODE_SETTINGS).filter_map(|c| c.family).collect();
     families.extend(s.programs.iter().filter(|p| p.found == Found::Yes).map(|p| p.family));
     if families.is_empty() {
         return;
@@ -119,7 +119,7 @@ fn agents(o: &mut String, s: &Snapshot) {
     o.push_str("<h2>Your agents</h2><p class=\"soft\">What each one’s settings say. Settings don’t show whether an agent ran.</p>");
     for f in families {
         let servers: Vec<&Server> = s.servers.iter().filter(|x| x.family == f).collect();
-        let settings: Vec<&Setting> = s.settings.iter().filter(|x| x.family == f).collect();
+        let settings: Vec<&Setting> = s.settings.iter().filter(|x| x.family == f && !crate::sends::is_key(&x.key)).collect();
         let _ = write!(o, "<details><summary>{} <span>{}</span></summary><div>", words::family(f), count(servers.len(), "tool", "tools"));
         let read: Vec<String> = s.coverage.iter().filter(|c| c.family == Some(f) && c.status == Status::Checked).map(|c| format!("<code>{}</code>", e(&plain_path(&c.location)))).collect();
         let _ = write!(o, "<p class=\"soft small\">Settings read: {}.", if read.is_empty() { "none".into() } else { read.join(", ") });
@@ -157,6 +157,36 @@ fn agents(o: &mut String, s: &Snapshot) {
         }
         o.push_str("</div></details>");
     }
+}
+
+fn sends(o: &mut String, s: &Snapshot) {
+    if s.derived.sends.is_empty() {
+        return;
+    }
+    o.push_str("<h2>What your agents send home</h2><p class=\"soft\">Usage data and error reports that go to each agent’s maker, from its settings.</p>");
+    for (name, line) in words::sends_lines(s) {
+        let _ = write!(o, "<details><summary>{} <span>{}</span></summary><div>", e(name), e(&line));
+        for x in s.derived.sends.iter().filter(|x| words::family(x.family) == name) {
+            let w = words::sends(s, x);
+            let _ = write!(o, "<p><b>{}: {}.</b> {}", e(&capital(w.what)), e(&w.state), e(&w.detail));
+            if let Some(d) = &w.decided {
+                let _ = write!(o, " {}", e(d));
+            }
+            o.push_str("</p>");
+            if let Some((file, text)) = &w.turn_off {
+                let _ = write!(o, "<p>To turn it off, set this in {}:</p><pre>{}</pre>", e(file), e(text));
+            }
+            if !w.note.is_empty() {
+                let _ = write!(o, "<p class=\"soft small\">{}</p>", e(w.note));
+            }
+        }
+        o.push_str("</div></details>");
+    }
+    let missing = crate::sends::not_covered(s);
+    if !missing.is_empty() {
+        let _ = write!(o, "<p class=\"soft small\">Not covered yet: {}.</p>", missing.iter().map(|f| words::family(*f)).collect::<Vec<_>>().join(", "));
+    }
+    let _ = write!(o, "<p class=\"soft small\">{}</p>", e(&words::SENDS_LIMITS.join(" ")));
 }
 
 pub fn html(s: &Snapshot, change: Option<(&Snapshot, &Comparison)>) -> String {
@@ -227,6 +257,7 @@ pub fn html(s: &Snapshot, change: Option<(&Snapshot, &Comparison)>) -> String {
             let _ = write!(o, "<details><summary>{} <span>{}</span>{two}</summary><div>{}</div></details>", e(&w.title), e(agent), story_body(&w, &short_id(s, it.id())));
         }
     }
+    sends(&mut o, s);
     agents(&mut o, s);
     let (n, _) = readable(s);
     if !s.credentials.is_empty() {

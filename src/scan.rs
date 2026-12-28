@@ -3,6 +3,7 @@ use crate::model::*;
 use crate::parse;
 use crate::read::{Miss, Reader};
 use crate::rules;
+use crate::sends;
 use crate::servers;
 use crate::sources::*;
 use serde_json::{Map, Value};
@@ -104,6 +105,12 @@ impl Rows {
         });
     }
 
+    fn sends(&mut self, s: &Source, found: Vec<(String, &'static str)>) {
+        for (key, value) in found {
+            self.setting(s, None, &key, value);
+        }
+    }
+
     fn claude_settings(&mut self, s: &Source, m: &Map<String, Value>) -> Result<(), Reason> {
         let truth = |k: &str| match m.get(k) {
             None => Ok(false),
@@ -140,6 +147,7 @@ impl Rows {
         if truth("disableAllHooks")? {
             self.setting(s, None, "hooks", "all_disabled");
         }
+        self.sends(s, sends::claude(m)?);
         Ok(())
     }
 
@@ -163,6 +171,7 @@ impl Rows {
                 self.setting(s, profile.as_deref(), "approval_policy", if v.is_object() { "granular" } else { known(v, &["untrusted", "on-failure", "on-request", "never"]) });
             }
         }
+        self.sends(s, sends::codex(m)?);
         self.servers(s.family, s.key, s.scope, m.get("mcp_servers"))
     }
 }
@@ -215,6 +224,14 @@ pub fn scan(o: &Options) -> Snapshot {
             Ok(m) => match s.shape {
                 Shape::McpServers | Shape::ClaudeState => rows.servers(s.family, s.key, s.scope, m.get("mcpServers")),
                 Shape::VsCode => rows.servers(s.family, s.key, s.scope, m.get("servers")),
+                Shape::VsCodeSettings => {
+                    rows.sends(s, sends::vs_code(m));
+                    Ok(())
+                }
+                Shape::GeminiSettings => sends::gemini(m).and_then(|found| {
+                    rows.sends(s, found);
+                    rows.servers(s.family, s.key, s.scope, m.get("mcpServers"))
+                }),
                 Shape::ClaudeSettings => rows.claude_settings(s, m),
                 Shape::CodexToml => rows.codex(s, m),
             }
@@ -261,11 +278,11 @@ pub fn scan(o: &Options) -> Snapshot {
     }
 
     credentials(o, &reader, &mut rows);
-    let programs = PROGRAMS.iter().map(|(family, name)| Program { confidence: Confidence::Measured, family: *family, found: if installed(o, name) { Found::Yes } else { Found::NotInSearchedFolders } }).collect();
+    let programs: Vec<Program> = PROGRAMS.iter().map(|(family, name)| Program { confidence: Confidence::Measured, family: *family, found: if installed(o, name) { Found::Yes } else { Found::NotInSearchedFolders } }).collect();
 
     rows.servers.sort_by(|a, b| (a.family, &a.source, &a.label, &a.id).cmp(&(b.family, &b.source, &b.label, &b.id)));
     rows.settings.sort_by(|a, b| (a.family, &a.source, &a.profile, &a.key).cmp(&(b.family, &b.source, &b.profile, &b.key)));
-    let derived = rules::derive(&rows.coverage, &rows.servers, &rows.settings, &rows.credentials);
+    let derived = rules::derive(&rows.coverage, &programs, &rows.servers, &rows.settings, &rows.credentials);
     // SAFETY: getuid cannot fail.
     let uid = unsafe { libc::getuid() }.to_string();
     let ws = o.workspace.as_ref().map(|w| format!("folder:{}", w.to_string_lossy())).unwrap_or_default();

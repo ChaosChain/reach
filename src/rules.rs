@@ -1,6 +1,7 @@
 //! Findings, groups and totals. Pure functions of the rows, so a saved scan
 //! can be recomputed and compared with what it claims.
 use crate::model::*;
+use crate::sends;
 use crate::servers::{is_loopback, usual_host};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -32,7 +33,7 @@ pub fn bash_restrictions(settings: &[Setting]) -> Option<&'static str> {
     }
 }
 
-pub fn derive(coverage: &[Coverage], servers: &[Server], settings: &[Setting], credentials: &[Credential]) -> Derived {
+pub fn derive(coverage: &[Coverage], programs: &[Program], servers: &[Server], settings: &[Setting], credentials: &[Credential]) -> Derived {
     use Priority::*;
     let mut findings = Vec::new();
     for s in servers {
@@ -132,13 +133,14 @@ pub fn derive(coverage: &[Coverage], servers: &[Server], settings: &[Setting], c
         .map(|((host, kind), servers)| Destination { host, kind, confidence: if kind == HostKind::Configured { Confidence::Measured } else { Confidence::Heuristic }, servers })
         .collect();
 
-    let families: BTreeSet<Family> = coverage.iter().filter(|c| c.status == Status::Checked).filter_map(|c| c.family).collect();
+    let families: BTreeSet<Family> = coverage.iter().filter(|c| c.status == Status::Checked && c.source != crate::sources::VS_CODE_SETTINGS).filter_map(|c| c.family).collect();
     let totals = Totals {
         agent_configs: families.len(),
         mcp_entries: servers.len(),
         findings: findings.len(),
         incomplete_checks: coverage.iter().filter(|c| c.status == Status::Unavailable).count() + gaps.len(),
     };
+    let sends = sends::derive(coverage, programs, settings);
     let outcome = |n: usize, none: &str| (n == 0).then(|| if totals.incomplete_checks > 0 { "some_checks_incomplete".to_string() } else { none.to_string() });
     let empty = [
         ("servers", outcome(servers.len(), "none_configured_in_checked_locations")),
@@ -146,11 +148,12 @@ pub fn derive(coverage: &[Coverage], servers: &[Server], settings: &[Setting], c
         ("credentials", outcome(credentials.len(), "none_found_in_checked_locations")),
         ("destinations", outcome(destinations.len(), "none_named_in_checked_locations")),
         ("findings", outcome(findings.len(), "no_rule_matched")),
+        ("sends", outcome(sends.len(), "no_covered_agent_found")),
     ]
     .into_iter()
     .filter_map(|(s, o)| Some(Empty { section: s.into(), outcome: o? }))
     .collect();
-    Derived { destinations, findings, groups, gaps, totals, empty }
+    Derived { destinations, findings, groups, gaps, sends, totals, empty }
 }
 
 /// What to show first: a group, or one finding on its own.

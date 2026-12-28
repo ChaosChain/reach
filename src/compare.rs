@@ -22,7 +22,7 @@ impl Mismatch {
             Mismatch::InconsistentScan => "That scan’s totals don’t match its contents, so it may have been edited. Save a new one.",
             Mismatch::PlatformMismatch => "The two scans come from different kinds of computer.",
             Mismatch::ScopeMismatch => "The two scans cover different accounts or folders. Save both with the same --workspace choice.",
-            Mismatch::RulesetMismatch => "The two scans used different rules. Save a new baseline with this version.",
+            Mismatch::RulesetMismatch => "That scan was saved by a different version of Reach, with different rules. Save a new one with this version.",
         }
     }
 }
@@ -103,7 +103,10 @@ fn valid_coverage(s: &Snapshot) -> bool {
 
 /// Parses a saved scan and recomputes everything it claims.
 pub fn load(text: &str) -> Result<Snapshot, Mismatch> {
-    let s: Snapshot = serde_json::from_str(text).map_err(|_| Mismatch::NotAReachScan)?;
+    let s: Snapshot = serde_json::from_str(text).map_err(|_| {
+        let old = serde_json::from_str::<serde_json::Value>(text).is_ok_and(|v| v["header"]["schema"] == "worldline.reach.scan.v1");
+        if old { Mismatch::RulesetMismatch } else { Mismatch::NotAReachScan }
+    })?;
     if s.header.schema != SCAN_SCHEMA || s.header.identity_version != IDENTITY {
         return Err(Mismatch::NotAReachScan);
     }
@@ -119,7 +122,7 @@ pub fn load(text: &str) -> Result<Snapshot, Mismatch> {
         && unique(s.settings.iter().map(|x| &x.id).collect())
         && unique(s.credentials.iter().map(|x| &x.id).collect())
         && unique(s.coverage.iter().map(|x| &x.source).collect());
-    if !ids_hold || !valid_coverage(&s) || rules::derive(&s.coverage, &s.servers, &s.settings, &s.credentials) != s.derived {
+    if !ids_hold || !valid_coverage(&s) || rules::derive(&s.coverage, &s.programs, &s.servers, &s.settings, &s.credentials) != s.derived {
         return Err(Mismatch::InconsistentScan);
     }
     Ok(s)
@@ -144,6 +147,9 @@ pub struct NotCompared {
     pub reason: String,
     /// Findings seen in only one scan, where the other can't say.
     pub findings: Vec<Finding>,
+    /// This check can't add or hide a finding, so the counts still hold.
+    #[serde(skip)]
+    pub counts_hold: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -292,20 +298,20 @@ pub fn compare(before: &Snapshot, after: &Snapshot) -> Result<Comparison, Mismat
         [only(before, after), only(after, before)].concat()
     };
     for (c, r) in skipped {
-        out.not_compared.push(NotCompared { location: c.location.clone(), reason: words::reason(r).into(), findings: if known(&c.source) { vec![] } else { lost(&c.source) } });
+        out.not_compared.push(NotCompared { location: c.location.clone(), reason: words::reason(r).into(), findings: if known(&c.source) { vec![] } else { lost(&c.source) }, counts_hold: c.source == crate::sources::VS_CODE_SETTINGS });
     }
     let mut told = BTreeSet::new();
     for (s, g) in before.derived.gaps.iter().map(|g| (before, g)).chain(after.derived.gaps.iter().map(|g| (after, g))) {
         if known(&g.source) && told.insert((g.subject.as_str(), g.kind)) {
             let w = words::gap(s, g);
             let findings = lost(&g.source).into_iter().filter(|f| f.subject == g.subject && g.kind.hides(f.rule)).collect();
-            out.not_compared.push(NotCompared { location: w.0, reason: w.1, findings });
+            out.not_compared.push(NotCompared { location: w.0, reason: w.1, findings, counts_hold: false });
         }
     }
     for f in before.derived.findings.iter().chain(&after.derived.findings).filter(|f| known(&f.source)) {
         if !(mode_known(before, &f.subject) && mode_known(after, &f.subject)) {
             let location = before.credential(&f.subject).or(after.credential(&f.subject)).map(|c| c.location.clone()).unwrap_or_default();
-            out.not_compared.push(NotCompared { location, reason: "Reach couldn’t tell who may read it".into(), findings: vec![f.clone()] });
+            out.not_compared.push(NotCompared { location, reason: "Reach couldn’t tell who may read it".into(), findings: vec![f.clone()], counts_hold: false });
         }
     }
     let unnamed: BTreeSet<&str> = before.servers.iter().chain(&after.servers).filter(|s| s.label.is_none() && known(&s.source)).map(|s| s.source.as_str())
@@ -317,6 +323,7 @@ pub fn compare(before: &Snapshot, after: &Snapshot) -> Result<Comparison, Mismat
             location: place(before, source),
             reason: "a name was withheld because it looks like a secret".into(),
             findings: lost(source).into_iter().filter(|f| nameless(before, &f.subject) || nameless(after, &f.subject)).collect(),
+            counts_hold: false,
         });
     }
     Ok(out)

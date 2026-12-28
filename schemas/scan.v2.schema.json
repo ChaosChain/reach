@@ -1,6 +1,6 @@
 {
  "$schema": "https://json-schema.org/draft/2020-12/schema",
- "title": "Worldline Reach scan, version 1",
+ "title": "Worldline Reach scan, version 2",
  "description": "Private. Can include tool names and internal hosts. Unsigned: it describes a scan and doesn't prove one took place.",
  "type": "object",
  "additionalProperties": false,
@@ -30,13 +30,13 @@
    ],
    "properties": {
     "schema": {
-     "const": "worldline.reach.scan.v1"
+     "const": "worldline.reach.scan.v2"
     },
     "scanner_version": {
      "type": "string"
     },
     "ruleset_version": {
-     "const": "2"
+     "const": "3"
     },
     "identity_version": {
      "const": "1"
@@ -459,7 +459,8 @@
     "groups",
     "totals",
     "empty",
-    "gaps"
+    "gaps",
+    "sends"
    ],
    "properties": {
     "destinations": {
@@ -661,6 +662,85 @@
          "secret",
          "setting"
         ]
+       }
+      }
+     }
+    },
+    "sends": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "family",
+       "data",
+       "state",
+       "source",
+       "key",
+       "unsure",
+       "confidence"
+      ],
+      "properties": {
+       "family": {
+        "enum": [
+         "claude_code",
+         "codex",
+         "vs_code",
+         "gemini_cli"
+        ]
+       },
+       "data": {
+        "enum": [
+         "usage_data",
+         "error_reports"
+        ]
+       },
+       "state": {
+        "enum": [
+         "off",
+         "off_by_default",
+         "on",
+         "crash_reports_only",
+         "not_turned_off",
+         "unknown"
+        ]
+       },
+       "source": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "key": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "unsure": {
+        "anyOf": [
+         {
+          "enum": [
+           "file_not_read",
+           "folder_moved",
+           "value_not_recognised"
+          ]
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "confidence": {
+        "const": "derived"
        }
       }
      }

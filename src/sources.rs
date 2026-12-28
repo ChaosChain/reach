@@ -8,6 +8,8 @@ pub enum Shape {
     McpServers,
     /// `servers` at the top level.
     VsCode,
+    VsCodeSettings,
+    GeminiSettings,
     ClaudeState,
     ClaudeSettings,
     CodexToml,
@@ -50,9 +52,10 @@ pub fn all() -> Vec<Source> {
         s("cursor.mcp", Cursor, User, McpServers, home(".cursor/mcp.json")),
         s("cursor.workspace_mcp", Cursor, Workspace, McpServers, home(".cursor/mcp.json")),
         s("vs_code.mcp", Family::VsCode, User, Shape::VsCode, apps("Code/User/mcp.json")),
+        s(VS_CODE_SETTINGS, Family::VsCode, User, VsCodeSettings, apps("Code/User/settings.json")),
         s("vs_code.workspace_mcp", Family::VsCode, Workspace, Shape::VsCode, home(".vscode/mcp.json")),
-        s("gemini_cli.settings", GeminiCli, User, McpServers, home(".gemini/settings.json")),
-        s("gemini_cli.workspace_settings", GeminiCli, Workspace, McpServers, home(".gemini/settings.json")),
+        s("gemini_cli.settings", GeminiCli, User, GeminiSettings, home(".gemini/settings.json")),
+        s("gemini_cli.workspace_settings", GeminiCli, Workspace, GeminiSettings, home(".gemini/settings.json")),
         s("claude_desktop.config", ClaudeDesktop, User, McpServers, apps("Claude/claude_desktop_config.json")),
         s("cline.mcp", Cline, User, McpServers, apps("Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json")),
         s("windsurf.mcp", Windsurf, User, McpServers, home(".codeium/windsurf/mcp_config.json")),
@@ -63,6 +66,10 @@ pub fn all() -> Vec<Source> {
 pub fn overlaps_home(source: &Source, manifest: &[Source]) -> bool {
     source.scope == Scope::Workspace && manifest.iter().any(|s| s.scope == Scope::User && s.rel == source.rel)
 }
+
+/// Read only for what VS Code sends home. It can't add a finding, and having
+/// it doesn't mean an agent is set up.
+pub const VS_CODE_SETTINGS: &str = "vs_code.settings";
 
 /// The entry for one project inside `~/.claude.json`.
 pub const CLAUDE_PROJECT: &str = "claude_code.state_project";

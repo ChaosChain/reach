@@ -1,8 +1,8 @@
 {
   "header": {
-    "schema": "worldline.reach.scan.v1",
-    "scanner_version": "0.1.0",
-    "ruleset_version": "2",
+    "schema": "worldline.reach.scan.v2",
+    "scanner_version": "0.2.0",
+    "ruleset_version": "3",
     "identity_version": "1",
     "observed_at": "2026-12-27T18:42:21Z",
     "platform": "macos",
@@ -125,6 +125,15 @@
       "family": "vs_code",
       "scope": "user",
       "location": "~/Library/Application Support/Code/User/mcp.json",
+      "status": "absent",
+      "reason": null
+    },
+    {
+      "confidence": "measured",
+      "source": "vs_code.settings",
+      "family": "vs_code",
+      "scope": "user",
+      "location": "~/Library/Application Support/Code/User/settings.json",
       "status": "absent",
       "reason": null
     },
@@ -457,6 +466,26 @@
       }
     ],
     "gaps": [],
+    "sends": [
+      {
+        "family": "claude_code",
+        "data": "usage_data",
+        "state": "not_turned_off",
+        "source": null,
+        "key": null,
+        "unsure": null,
+        "confidence": "derived"
+      },
+      {
+        "family": "claude_code",
+        "data": "error_reports",
+        "state": "not_turned_off",
+        "source": null,
+        "key": null,
+        "unsure": null,
+        "confidence": "derived"
+      }
+    ],
     "totals": {
       "agent_configs": 2,
       "mcp_entries": 2,

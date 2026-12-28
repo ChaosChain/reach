@@ -1,7 +1,8 @@
 //! The only thing Reach offers for sharing: counts. Built from a type that
 //! has no room for a name, a path or an identifier.
 use crate::compare::Comparison;
-use crate::model::Snapshot;
+use crate::model::{Snapshot, Status};
+use crate::sources::VS_CODE_SETTINGS;
 use crate::words::{capital, count, number};
 use serde::{Deserialize, Serialize};
 
@@ -34,7 +35,9 @@ pub struct Share {
 pub fn project(now: &Snapshot, change: Option<&Comparison>) -> Option<Share> {
     let n = |v: usize| u32::try_from(v).ok().filter(|v| *v <= 100_000);
     let t = now.derived.totals;
-    if t.incomplete_checks > 0 || change.is_some_and(|c| !c.complete()) {
+    // What VS Code sends home isn't on the card and can't change its counts.
+    let aside = now.coverage.iter().filter(|c| c.source == VS_CODE_SETTINGS && c.status == Status::Unavailable).count();
+    if t.incomplete_checks > aside || change.is_some_and(|c| c.not_compared.iter().any(|n| !n.counts_hold)) {
         return None;
     }
     let mut s = Share {

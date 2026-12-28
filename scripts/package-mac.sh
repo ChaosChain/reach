@@ -20,7 +20,8 @@ if [[ -n ${IDENTITY:-} ]]; then
   codesign --force --options runtime --timestamp --sign "$IDENTITY" $out/reach
   codesign --verify --strict --verbose=2 $out/reach
 fi
-ditto -c -k --keepParent $out $out.zip
+# Leave out Mac file attributes, which would unzip as extra ._ files elsewhere.
+ditto -c -k --norsrc --noextattr --noacl --keepParent $out $out.zip
 if [[ -n ${IDENTITY:-} && -n ${PROFILE:-} ]]; then
   xcrun notarytool submit $out.zip --keychain-profile "$PROFILE" --wait
 fi

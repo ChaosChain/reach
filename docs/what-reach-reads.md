@@ -11,6 +11,7 @@ Settings it reads
   Codex           ~/.codex/config.toml
   Cursor          ~/.cursor/mcp.json
   VS Code         ~/Library/Application Support/Code/User/mcp.json
+  VS Code         ~/Library/Application Support/Code/User/settings.json
   Gemini CLI      ~/.gemini/settings.json
   Claude Desktop  ~/Library/Application Support/Claude/claude_desktop_config.json
   Cline           ~/Library/Application Support/Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json
@@ -74,6 +75,9 @@ Folders it looks in for claude and codex. It never runs them
   ~/.local/share/mise/installs/node/*/bin
 
 Settings files can contain secrets. Reach reads them in memory. It keeps tool
-names, packages, hosts and permission settings, and leaves out every value it
-recognises as a secret. It uses no network and starts no program.
+names, packages, hosts, permission settings and what is sent home, and leaves
+out every value it recognises as a secret. It uses no network and starts no
+program.
 ```
+
+VS Code’s `settings.json` is read for one thing: whether VS Code’s usage data and crash reports are turned off. Reach keeps those three settings and nothing else from it.

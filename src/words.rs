@@ -237,3 +237,126 @@ pub fn item(snap: &Snapshot, it: &Item) -> Story {
         limit: parts.last().map(|p| p.limit.clone()).unwrap_or_default(),
     }
 }
+
+/// What one agent sends home, in words. `turn_off` is where and what to write.
+pub struct SendsStory {
+    pub what: &'static str,
+    pub state: String,
+    pub detail: String,
+    pub decided: Option<String>,
+    pub turn_off: Option<(String, &'static str)>,
+    pub note: &'static str,
+}
+
+pub fn sends(snap: &Snapshot, x: &Sends) -> SendsStory {
+    let from = x.source.as_deref().and_then(|s| snap.coverage.iter().find(|c| c.source == s));
+    let at = from.map(|c| plain_path(&c.location)).unwrap_or_default();
+    let here = from.is_some_and(|c| c.scope == Scope::Workspace);
+    let key = x.key.as_deref().map(plain).unwrap_or_default();
+    let (what, detail, write, (part, file), note) = match (x.family, x.data) {
+        (Family::ClaudeCode, Data::UsageData) => (
+            "usage data",
+            "How Claude Code runs and which features you use. Anthropic says this never includes your code, prompts or file paths.",
+            r#""DISABLE_TELEMETRY": "1""#,
+            ("“env” in ", "~/.claude/settings.json"),
+            "Features that Claude Code turns on remotely also stop, and Remote Control may not work.",
+        ),
+        (Family::ClaudeCode, Data::ErrorReports) => (
+            "error reports",
+            "Errors inside Claude Code. Anthropic says these are sent only for Pro, Max and Ultra sign-ins, with known secrets and file paths taken out first.",
+            r#""DISABLE_ERROR_REPORTING": "1""#,
+            ("“env” in ", "~/.claude/settings.json"),
+            "",
+        ),
+        (Family::Codex, _) => (
+            "usage data",
+            "Anonymous usage and health data. OpenAI says it doesn’t identify you.",
+            "[analytics]\nenabled = false",
+            ("", "~/.codex/config.toml"),
+            "This doesn’t stop an OpenTelemetry export you set up yourself.",
+        ),
+        (Family::GeminiCli, _) => (
+            "usage data",
+            "Which tools ran, for how long, and which model was used. Google says this never includes your prompts, answers or files.",
+            r#""usageStatisticsEnabled": false"#,
+            ("“privacy” in ", "~/.gemini/settings.json"),
+            "",
+        ),
+        (_, Data::UsageData) => (
+            "usage data",
+            "How VS Code, and the extensions that follow its setting, are used.",
+            r#""telemetry.telemetryLevel": "off""#,
+            ("", "your VS Code user settings (settings.json)"),
+            "Microsoft says some extensions may not follow this setting.",
+        ),
+        (_, Data::ErrorReports) => (
+            "crash and error reports",
+            "Crashes and errors in VS Code, and in the extensions that follow its setting.",
+            r#""telemetry.telemetryLevel": "off""#,
+            ("", "your VS Code user settings (settings.json)"),
+            "Microsoft says some extensions may not follow this setting.",
+        ),
+    };
+    let state = match x.state {
+        Sending::Off => "turned off",
+        Sending::OffByDefault => "off by default with your cloud provider",
+        Sending::On => "turned on",
+        Sending::CrashReportsOnly => "only crash reports are on",
+        Sending::NotTurnedOff => "not turned off",
+        Sending::Unknown => "not known",
+    };
+    let decided = match (x.unsure, x.state) {
+        (Some(Unsure::FileNotRead), _) => Some(format!("Reach couldn’t read {at}, which could change this.")),
+        (Some(Unsure::FolderMoved), _) => Some("An environment setting moved this agent’s folder, and Reach only checks the usual one.".into()),
+        (Some(Unsure::ValueNotRecognised), _) => Some(format!("Reach doesn’t recognise the value of {key} in {at}.")),
+        (None, Sending::NotTurnedOff) if from.is_none() => None,
+        (None, Sending::NotTurnedOff) => Some(format!("{key} in {at} leaves it on.")),
+        (None, _) => Some(format!("Set by {key} in {at}.{}", if here { " It counts only in this folder, once the agent trusts it." } else { "" })),
+    };
+    let off = matches!(x.state, Sending::Off | Sending::OffByDefault);
+    // Say where a change would count: the file that decides now, if it isn't yours alone.
+    let managed = from.is_some_and(|c| c.scope == Scope::Managed);
+    let turn_off = match (off || x.unsure == Some(Unsure::FolderMoved), managed, here) {
+        (true, ..) => None,
+        (_, true, _) => None,
+        (_, _, true) => Some((format!("{part}{at}"), write)),
+        _ => Some((format!("{part}{file}"), write)),
+    };
+    let decided = if managed && !off { decided.map(|d| format!("{d} Only an administrator can change that file.")) } else { decided };
+    SendsStory {
+        what,
+        state: format!("{state}{}", if here && x.unsure.is_none() { " in this folder" } else { "" }),
+        detail: detail.into(),
+        decided,
+        note: if turn_off.is_some() { note } else { "" },
+        turn_off,
+    }
+}
+
+/// One line for each agent: `usage data and error reports: not turned off`.
+pub fn sends_lines(snap: &Snapshot) -> Vec<(&'static str, String)> {
+    let mut out: Vec<(&'static str, Vec<SendsStory>)> = vec![];
+    for x in &snap.derived.sends {
+        let name = family(x.family);
+        match out.last_mut().filter(|(n, _)| *n == name) {
+            Some((_, l)) => l.push(sends(snap, x)),
+            None => out.push((name, vec![sends(snap, x)])),
+        }
+    }
+    out.into_iter()
+        .map(|(name, l)| {
+            let line = match l.as_slice() {
+                [a, b] if a.state == b.state => format!("{} and {}: {}", a.what, b.what, a.state),
+                l => l.iter().map(|s| format!("{}: {}", s.what, s.state)).collect::<Vec<_>>().join(" · "),
+            };
+            (name, line)
+        })
+        .collect()
+}
+
+/// What these settings can't settle, whatever they say.
+pub const SENDS_LIMITS: [&str; 3] = [
+    "Your prompts, and what an agent reads to answer them, still go to the company that runs its model. These settings don’t change that.",
+    "Reach reads settings. It doesn’t watch what is sent, and it can’t see data an agent sends without a setting for it.",
+    "Your shell, a command-line option or an administrator can also change these. Reach doesn’t see those.",
+];

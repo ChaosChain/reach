@@ -203,9 +203,9 @@ fn a8_unusable_scans_are_refused_with_a_reason() {
     h.put("other.json", &save(&h.scan_in(&h.0.join("managed"))));
     let cases = [
         ("malformed.json", good[..good.len() / 2].to_string(), "not_a_reach_scan"),
-        ("schema.json", good.replace("reach.scan.v1", "estate.v1"), "not_a_reach_scan"),
+        ("schema.json", good.replace("reach.scan.v2", "estate.v1"), "not_a_reach_scan"),
         ("extra.json", good.replacen('{', "{\"path\":\"/etc/passwd\",", 1), "not_a_reach_scan"),
-        ("rules.json", good.replace("\"ruleset_version\": \"2\"", "\"ruleset_version\": \"0\""), "ruleset_mismatch"),
+        ("rules.json", good.replace("\"ruleset_version\": \"3\"", "\"ruleset_version\": \"0\""), "ruleset_mismatch"),
         ("totals.json", good.replace("\"findings\": 1", "\"findings\": 0"), "inconsistent_scan"),
         ("hidden.json", good.replace("\"scheme\": \"http\"", "\"scheme\": \"https\""), "inconsistent_scan"),
     ];
@@ -361,8 +361,9 @@ fn a10_no_network_no_other_programs_no_key_files_no_git() {
         assert!(std::process::Command::new("/usr/bin/touch").args(["-a", "-t", "202001010000"]).arg(k).status().unwrap().success());
     }
     let old = read_at(&keys[0]);
-    let runs: [&[&str]; 9] = [
+    let runs: [&[&str]; 10] = [
         &["--save", "a.json"],
+        &["sends", "--from", "a.json"],
         &["--workspace", "project", "--save", "p.json"],
         &["scope"],
         &["explain", "R-0000000", "--from", "a.json"],

@@ -137,6 +137,15 @@ pub fn summary(s: &Snapshot, st: &Style, again: &str, saved: Option<&str>) -> St
         o.push('\n');
     }
 
+    if !s.derived.sends.is_empty() {
+        o.push_str(&format!("{}\n", st.strong("What your agents send home")));
+        for (name, line) in words::sends_lines(s) {
+            o.push_str(&st.wrap(&format!("{name} · {line}"), 2));
+        }
+        let from = saved.map(|p| format!(" --from {p}")).unwrap_or_else(|| again.into());
+        o.push_str(&format!("  How to turn it off: reach sends{from}\n\n"));
+    }
+
     o.push_str(&format!("{}\n", st.strong("Scope")));
     let ws = if s.header.workspace_selected { "Your settings, managed settings and the folder you named." } else { "Your settings and managed settings. No folder selected: add --workspace . to include this one." };
     o.push_str(&st.wrap(ws, 2));
@@ -150,6 +159,49 @@ pub fn summary(s: &Snapshot, st: &Style, again: &str, saved: Option<&str>) -> St
         Some(path) => o.push_str(&format!("\nSaved privately to {path}. After you change something:\n  reach diff --base {path}{again}\nEvery finding on one page:\n  reach report --from {path} --out report.html\n")),
         None if t.findings > 0 => o.push_str(&format!("\nBefore editing, save a private baseline:\n  reach --save before.json{again}\nThen see every finding on one page:\n  reach report --from before.json --out report.html\n")),
         None => {}
+    }
+    o
+}
+
+/// What each agent's settings say it sends, and how to turn it off.
+pub fn sends(s: &Snapshot, st: &Style) -> String {
+    let mut o = String::new();
+    header(&mut o, st, "What your agents send home");
+    if s.derived.sends.is_empty() {
+        o.push_str(&st.wrap("Reach found none of the agents this covers: Claude Code, Codex, VS Code and Gemini CLI.", 0));
+        o.push('\n');
+    }
+    let mut last = None;
+    for x in &s.derived.sends {
+        if last != Some(x.family) {
+            o.push_str(&format!("{}\n", st.strong(words::family(x.family))));
+            last = Some(x.family);
+        }
+        let w = words::sends(s, x);
+        o.push_str(&st.wrap(&format!("{}: {}.", capital(w.what), w.state), 2));
+        o.push_str(&st.wrap(&w.detail, 4));
+        if let Some(d) = &w.decided {
+            o.push_str(&st.wrap(d, 4));
+        }
+        if let Some((file, text)) = &w.turn_off {
+            o.push_str(&st.wrap(&format!("To turn it off, set this in {file}:"), 4));
+            for l in text.lines() {
+                o.push_str(&format!("      {l}\n"));
+            }
+        }
+        if !w.note.is_empty() {
+            o.push_str(&st.wrap(w.note, 4));
+        }
+        o.push('\n');
+    }
+    let missing = crate::sends::not_covered(s);
+    if !missing.is_empty() {
+        o.push_str(&st.wrap(&format!("Not covered yet: {}.", missing.iter().map(|f| words::family(*f)).collect::<Vec<_>>().join(", ")), 0));
+        o.push('\n');
+    }
+    o.push_str(&format!("{}\n", st.strong("What Reach can’t tell")));
+    for l in words::SENDS_LIMITS {
+        o.push_str(&st.wrap(l, 2));
     }
     o
 }
@@ -276,6 +328,6 @@ pub fn scope(s: &[(Option<Family>, Scope, String, &'static str)], st: &Style) ->
         }
         o.push('\n');
     }
-    o.push_str(&st.wrap("Settings files can contain secrets. Reach reads them in memory. It keeps tool names, packages, hosts and permission settings, and leaves out every value it recognises as a secret. It uses no network and starts no program.", 0));
+    o.push_str(&st.wrap("Settings files can contain secrets. Reach reads them in memory. It keeps tool names, packages, hosts, permission settings and what is sent home, and leaves out every value it recognises as a secret. It uses no network and starts no program.", 0));
     o
 }

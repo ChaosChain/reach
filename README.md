@@ -18,7 +18,7 @@ Reach reads the settings of Claude Code, Codex, Cursor, VS Code, Gemini CLI, Cla
 **Mac with Apple silicon:** download the zip from [Releases](https://github.com/ChaosChain/reach/releases/latest), unzip it, and run it from Terminal. It’s signed and notarized, and each release lists a SHA-256 checksum.
 
 ```sh
-cd ~/Downloads/reach-0.1.0-macos-arm64
+cd ~/Downloads/reach-0.2.0-macos-arm64
 ./reach
 ```
 
@@ -59,6 +59,7 @@ reach --workspace .                                     # include this folder’
 reach explain G-60d5a95a                                # one finding: why, and what to change
 reach --save before.json                                # save a private scan before you edit
 reach diff --base before.json                           # what changed since
+reach sends                                             # what your agents send home
 reach report --from before.json --out before.html       # a private page to read
 reach share --from after.json --base before.json --out progress.png   # counts only
 reach scope                                             # everything Reach looks at
@@ -90,9 +91,25 @@ Claude Code, Codex, Cursor, VS Code, Gemini CLI, Claude Desktop, Cline and Winds
 | `codex.no_approval` | Codex set to never ask |
 | `credential.broad_mode` | Group or other read bits set on a file that usually holds keys |
 
+## What your agents send home
+
+Coding agents can send usage data and error reports to the company that makes them. `reach sends` shows what your settings say about that, and what to write to turn it off.
+
+| Agent | What it covers | Setting |
+|---|---|---|
+| Claude Code | Usage data | `DISABLE_TELEMETRY`, `DO_NOT_TRACK` |
+| Claude Code | Error reports | `DISABLE_ERROR_REPORTING` |
+| Claude Code | Both of these | `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` |
+| Codex | Usage data | `analytics.enabled` |
+| Gemini CLI | Usage data | `privacy.usageStatisticsEnabled` |
+| VS Code | Usage data, crash and error reports | `telemetry.telemetryLevel` |
+
+These aren’t findings, and they don’t change the counts. Reach reads the settings files. It doesn’t watch your network, so it can’t see what is really sent, or anything an agent sends without a setting for it. Your prompts, and what an agent reads to answer them, still go to the company that runs its model. Cursor, Claude Desktop, Cline and Windsurf aren’t covered yet.
+
 ## What it can’t tell you
 
 - Whether something bad happened. Findings are about settings.
+- What an agent really sends. Reach shows what its settings say.
 - Whether a package is safe. Reach doesn’t look packages up.
 - Whether a secret works, or whether a value with an unusual name and shape is one. A secret used as the name of a tool, package or host can show up in your private scan.
 - What a command-line option, a plugin or another settings file changes in a session.
@@ -102,7 +119,7 @@ A saved scan isn’t signed. Anyone who can edit the file can change it, so trea
 
 ## Sharing
 
-`reach share` makes a card with counts and nothing else: no names, paths, hosts or dates. Two people with the same counts get the same image, byte for byte. Reach refuses to make one when a check didn’t finish. The [saved scan](schemas/scan.v1.schema.json) and the report are private, because they include tool names and hosts.
+`reach share` makes a card with counts and nothing else: no names, paths, hosts or dates. Two people with the same counts get the same image, byte for byte. Reach refuses to make one when a check didn’t finish. The [saved scan](schemas/scan.v2.schema.json) and the report are private, because they include tool names and hosts.
 
 ## Watching and limiting agents while they run
 

@@ -4,8 +4,8 @@
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-pub const SCAN_SCHEMA: &str = "worldline.reach.scan.v1";
-pub const RULESET: &str = "2";
+pub const SCAN_SCHEMA: &str = "worldline.reach.scan.v2";
+pub const RULESET: &str = "3";
 pub const IDENTITY: &str = "1";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -36,6 +36,10 @@ closed!(Found { Yes, NotInSearchedFolders, NotChecked });
 closed!(Priority { High, Review });
 closed!(Confidence { Measured, Derived, Heuristic });
 closed!(HostKind { Configured, Possible });
+closed!(Data { UsageData, ErrorReports });
+closed!(Sending { Off, OffByDefault, On, CrashReportsOnly, NotTurnedOff, Unknown });
+// Why Reach can't say.
+closed!(Unsure { FileNotRead, FolderMoved, ValueNotRecognised });
 closed!(GroupKind { SecretWithMutablePackage, SecretOverHttp, CodexWithoutLimits });
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -211,6 +215,21 @@ impl GapKind {
     }
 }
 
+/// What one agent's settings say about one kind of data it sends its maker.
+/// Not a finding, and never proof that anything was or wasn't sent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Sends {
+    pub family: Family,
+    pub data: Data,
+    pub state: Sending,
+    /// The file and setting that decided it, or that Reach couldn't judge.
+    pub source: Option<String>,
+    pub key: Option<String>,
+    pub unsure: Option<Unsure>,
+    pub confidence: Confidence,
+}
+
 /// Why a section has nothing in it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -226,6 +245,7 @@ pub struct Derived {
     pub findings: Vec<Finding>,
     pub groups: Vec<Group>,
     pub gaps: Vec<Gap>,
+    pub sends: Vec<Sends>,
     pub totals: Totals,
     pub empty: Vec<Empty>,
 }
