@@ -174,7 +174,7 @@ fn sends(o: &mut String, s: &Snapshot) {
             }
             o.push_str("</p>");
             if let Some((file, text)) = &w.turn_off {
-                let _ = write!(o, "<p>To turn it off, set this in {}:</p><pre>{}</pre>", e(file), e(text));
+                let _ = write!(o, "<p>To turn it off, set this {}:</p><pre>{}</pre>", e(file), e(text));
             }
             if !w.note.is_empty() {
                 let _ = write!(o, "<p class=\"soft small\">{}</p>", e(w.note));

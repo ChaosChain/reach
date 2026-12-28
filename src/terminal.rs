@@ -184,7 +184,7 @@ pub fn sends(s: &Snapshot, st: &Style) -> String {
             o.push_str(&st.wrap(d, 4));
         }
         if let Some((file, text)) = &w.turn_off {
-            o.push_str(&st.wrap(&format!("To turn it off, set this in {file}:"), 4));
+            o.push_str(&st.wrap(&format!("To turn it off, set this {file}:"), 4));
             for l in text.lines() {
                 o.push_str(&format!("      {l}\n"));
             }

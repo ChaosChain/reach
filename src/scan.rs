@@ -111,7 +111,7 @@ impl Rows {
         }
     }
 
-    fn claude_settings(&mut self, s: &Source, m: &Map<String, Value>) -> Result<(), Reason> {
+    fn claude_settings(&mut self, s: &Source, m: &Map<String, Value>, plain: bool) -> Result<(), Reason> {
         let truth = |k: &str| match m.get(k) {
             None => Ok(false),
             Some(v) => v.as_bool().ok_or(Reason::UnexpectedShape),
@@ -147,7 +147,7 @@ impl Rows {
         if truth("disableAllHooks")? {
             self.setting(s, None, "hooks", "all_disabled");
         }
-        self.sends(s, sends::claude(m)?);
+        self.sends(s, sends::claude(m, plain));
         Ok(())
     }
 
@@ -171,7 +171,7 @@ impl Rows {
                 self.setting(s, profile.as_deref(), "approval_policy", if v.is_object() { "granular" } else { known(v, &["untrusted", "on-failure", "on-request", "never"]) });
             }
         }
-        self.sends(s, sends::codex(m)?);
+        self.sends(s, sends::codex(m));
         self.servers(s.family, s.key, s.scope, m.get("mcp_servers"))
     }
 }
@@ -216,7 +216,13 @@ pub fn scan(o: &Options) -> Snapshot {
             rows.cover(s.key, Some(s.family), s.scope, place, Status::OutOfScope, Some(Reason::WorkspaceNotSelected));
             continue;
         };
-        let parsed = reader.text(root, &s.rel).and_then(|t| if s.shape == Shape::CodexToml { parse::toml(&t) } else { parse::json(&t) }.map_err(Miss::Refused));
+        let mut plain = true;
+        let parsed = reader.text(root, &s.rel).and_then(|t| {
+            plain = s.shape != Shape::ClaudeSettings || parse::is_plain_json(&t);
+            // VS Code treats an empty settings file as no settings.
+            let t = if s.shape == Shape::VsCodeSettings && t.trim().is_empty() { "{}".into() } else { t };
+            if s.shape == Shape::CodexToml { parse::toml(&t) } else { parse::json(&t) }.map_err(Miss::Refused)
+        });
         let state = s.shape == Shape::ClaudeState;
         let result = match &parsed {
             Err(Miss::Absent) => Err(None),
@@ -228,11 +234,11 @@ pub fn scan(o: &Options) -> Snapshot {
                     rows.sends(s, sends::vs_code(m));
                     Ok(())
                 }
-                Shape::GeminiSettings => sends::gemini(m).and_then(|found| {
-                    rows.sends(s, found);
+                Shape::GeminiSettings => {
+                    rows.sends(s, sends::gemini(m));
                     rows.servers(s.family, s.key, s.scope, m.get("mcpServers"))
-                }),
-                Shape::ClaudeSettings => rows.claude_settings(s, m),
+                }
+                Shape::ClaudeSettings => rows.claude_settings(s, m, plain),
                 Shape::CodexToml => rows.codex(s, m),
             }
             .map_err(Some),

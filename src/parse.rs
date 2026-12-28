@@ -107,6 +107,11 @@ fn without_comments(text: &str) -> String {
     String::from_utf8(out).unwrap_or_default()
 }
 
+/// Whether the text is JSON with no comments or trailing commas.
+pub fn is_plain_json(text: &str) -> bool {
+    serde_json::from_str::<serde::de::IgnoredAny>(text.trim_start_matches('\u{feff}')).is_ok()
+}
+
 pub fn json(text: &str) -> Result<Map<String, Value>, Reason> {
     let text = text.trim_start_matches('\u{feff}');
     let strict = |t: &str| serde_json::from_str::<Strict>(t).map_err(|e| if e.to_string().starts_with(DUPLICATE) { Reason::DuplicateKey } else { Reason::InvalidConfig });

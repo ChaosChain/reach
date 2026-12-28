@@ -104,7 +104,7 @@ Coding agents can send usage data and error reports to the company that makes th
 | Gemini CLI | Usage data | `privacy.usageStatisticsEnabled` |
 | VS Code | Usage data, crash and error reports | `telemetry.telemetryLevel` |
 
-These aren’t findings, and they don’t change the counts. Reach reads the settings files. It doesn’t watch your network, so it can’t see what is really sent, or anything an agent sends without a setting for it. Your prompts, and what an agent reads to answer them, still go to the company that runs its model. Cursor, Claude Desktop, Cline and Windsurf aren’t covered yet.
+These aren’t findings, and they don’t change the counts. Reach reads the settings files. It doesn’t watch your network, so it can’t see what is really sent, or anything an agent sends without a setting for it. Feedback, surveys and other requests have their own settings, which Reach doesn’t check. Your prompts, and what an agent reads to answer them, still go to the company that runs its model. Cursor, Claude Desktop, Cline and Windsurf aren’t covered yet.
 
 ## What it can’t tell you
 
@@ -119,7 +119,7 @@ A saved scan isn’t signed. Anyone who can edit the file can change it, so trea
 
 ## Sharing
 
-`reach share` makes a card with counts and nothing else: no names, paths, hosts or dates. Two people with the same counts get the same image, byte for byte. Reach refuses to make one when a check didn’t finish. The [saved scan](schemas/scan.v2.schema.json) and the report are private, because they include tool names and hosts.
+`reach share` makes a card with counts and nothing else: no names, paths, hosts or dates. Two people with the same counts get the same image, byte for byte. Reach refuses to make one when a check that could change the counts didn’t finish. The [saved scan](schemas/scan.v2.schema.json) and the report are private, because they include tool names and hosts.
 
 ## Watching and limiting agents while they run
 

@@ -39,7 +39,7 @@ closed!(HostKind { Configured, Possible });
 closed!(Data { UsageData, ErrorReports });
 closed!(Sending { Off, OffByDefault, On, CrashReportsOnly, NotTurnedOff, Unknown });
 // Why Reach can't say.
-closed!(Unsure { FileNotRead, FolderMoved, ValueNotRecognised });
+closed!(Unsure { FileNotRead, FolderMoved, NotPlainJson, ValueNotRecognised });
 closed!(GroupKind { SecretWithMutablePackage, SecretOverHttp, CodexWithoutLimits });
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]

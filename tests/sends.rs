@@ -53,8 +53,10 @@ fn claude_code_switches_follow_their_own_rules() {
         (r#""DISABLE_TELEMETRY":1"#, [Unknown, NotTurnedOff]),
         (r#""CLAUDE_CODE_USE_BEDROCK":"1""#, [OffByDefault, OffByDefault]),
         (r#""CLAUDE_CODE_USE_BEDROCK":"0""#, [NotTurnedOff, NotTurnedOff]),
-        (r#""CLAUDE_CODE_USE_VERTEX":"1","CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST":"1""#, [NotTurnedOff, OffByDefault]),
-        (r#""CLAUDE_CODE_USE_VERTEX":"1","CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST":"?""#, [Unknown, OffByDefault]),
+        (r#""CLAUDE_CODE_USE_VERTEX":"1","CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST":"1""#, [NotTurnedOff, NotTurnedOff]),
+        (r#""CLAUDE_CODE_USE_VERTEX":"1","CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST":"0""#, [NotTurnedOff, NotTurnedOff]),
+        (r#""CLAUDE_CODE_USE_VERTEX":"1","CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST":"?""#, [Unknown, Unknown]),
+        (r#""DISABLE_TELEMETRY":"1","CLAUDE_CONFIG_DIR":"/elsewhere""#, [Unknown, Unknown]),
         (r#""DISABLE_TELEMETRYX":"1","disable_telemetry":"1""#, [NotTurnedOff, NotTurnedOff]),
     ];
     for (env, want) in cases {
@@ -90,7 +92,7 @@ fn the_highest_file_that_sets_a_switch_wins() {
     let s = h.scan_in(&h.0.join("project"));
     assert_eq!(state(&s, Family::Codex, Data::UsageData), (Sending::On, None));
     let out = terminal::sends(&s, &style);
-    assert!(out.contains("turned on in this folder") && out.contains("set this in <workspace>/.codex/config.toml:"), "{out}");
+    assert!(out.contains("turned on in this folder") && out.contains("set this under “[analytics]” in <workspace>/.codex/config.toml:"), "{out}");
 }
 
 #[test]
@@ -111,10 +113,17 @@ fn a_file_reach_could_not_read_is_never_called_off_or_on() {
     let h = Home::new();
     h.put(CLAUDE, r#"{"env":{"DISABLE_TELEMETRY":"1"}}"#);
     h.put(".codex/config.toml", "[analytics]\nenabled = false\n");
-    let moved = vec![("CLAUDE_CONFIG_DIR", Family::ClaudeCode), ("CODEX_HOME", Family::Codex)];
+    let moved = vec![("CLAUDE_CONFIG_DIR", Family::ClaudeCode), ("CODEX_HOME", Family::Codex), ("GEMINI_CLI_HOME", Family::GeminiCli)];
+    h.put(".gemini/settings.json", r#"{"privacy":{"usageStatisticsEnabled":false}}"#);
     let s = scan(&Options { moved, ..h.options() });
     assert_eq!(usage(&s), (Sending::Unknown, Some(Unsure::FolderMoved)));
     assert_eq!(state(&s, Family::Codex, Data::UsageData), (Sending::Unknown, Some(Unsure::FolderMoved)));
+    assert_eq!(state(&s, Family::GeminiCli, Data::UsageData), (Sending::Unknown, Some(Unsure::FolderMoved)));
+    let o = h.command(&["sends"]).env("GEMINI_CLI_HOME", "/elsewhere").output().unwrap();
+    assert!(String::from_utf8(o.stdout).unwrap().contains("Gemini CLI\n  Usage data: not known."));
+    // Naming the usual home moves nothing.
+    let o = h.command(&["sends"]).env("GEMINI_CLI_HOME", &h.0).output().unwrap();
+    assert!(String::from_utf8(o.stdout).unwrap().contains("Gemini CLI\n  Usage data: turned off."));
     let o = h.command(&["sends"]).env("CLAUDE_CONFIG_DIR", "/elsewhere").output().unwrap();
     assert_eq!(o.status.code(), Some(3));
     assert!(String::from_utf8(o.stdout).unwrap().contains("Usage data: not known."));
@@ -164,6 +173,8 @@ fn vs_code_levels_and_older_settings() {
         ("{\n // quiet\n \"telemetry.telemetryLevel\": \"off\",\n}", [Off, Off]),
         (r#"{"telemetry.telemetryLevel":"none"}"#, [Unknown, Unknown]),
         (r#"{"telemetry":{"telemetryLevel":"off"}}"#, [Unknown, Unknown]),
+        (r#"{"telemetry.telemetryLevel":"off","telemetry":{"telemetryLevel":"all"}}"#, [Unknown, Unknown]),
+        ("", [NotTurnedOff, NotTurnedOff]),
         (r#"{"telemetry.telemetryLevel":"all","telemetry.enableTelemetry":false}"#, [Off, Off]),
         (r#"{"telemetry.enableCrashReporter":false}"#, [Off, Off]),
         (r#"{"telemetry.enableTelemetry":true}"#, [NotTurnedOff, NotTurnedOff]),
@@ -239,7 +250,7 @@ fn the_words_say_settings_and_not_sending() {
     h.put(".codex/config.toml", "");
     h.put(".cursor/mcp.json", &servers(""));
     let out = h.ok(0, &["sends"]);
-    for want in ["Usage data: turned off.", "Set by env.DISABLE_TELEMETRY in ~/.claude/settings.json.", "Error reports: not turned off.", "set this in “env” in ~/.claude/settings.json:", r#""DISABLE_ERROR_REPORTING": "1""#, "      enabled = false", "Not covered yet: Cursor.", "It doesn’t watch what is sent"] {
+    for want in ["Usage data: turned off.", "Set by env.DISABLE_TELEMETRY in ~/.claude/settings.json.", "Error reports: not turned off.", "set this under “env” in ~/.claude/settings.json:", r#""DISABLE_ERROR_REPORTING": "1""#, "set this under “[analytics]” in ~/.codex/config.toml:", "      enabled = false", "Not covered yet: Cursor.", "It doesn’t watch what is sent"] {
         assert!(out.contains(want), "{want}\n{out}");
     }
     assert!(!out.contains(r#""DISABLE_TELEMETRY": "1""#));
@@ -253,4 +264,36 @@ fn the_words_say_settings_and_not_sending() {
     let h = Home::new();
     h.put("project/.gemini/settings.json", "{}");
     assert!(h.scan_in(&h.0.join("project")).derived.sends.is_empty());
+}
+
+#[test]
+fn a_file_claude_code_would_refuse_settles_nothing() {
+    let off = r#""env":{"DISABLE_TELEMETRY":"1","DISABLE_ERROR_REPORTING":"1"}"#;
+    for text in [format!("{{ // note\n{off}}}"), format!("{{{off},}}")] {
+        let h = Home::new();
+        h.put(CLAUDE, &text);
+        let s = h.scan();
+        for d in [Data::UsageData, Data::ErrorReports] {
+            assert_eq!(state(&s, Family::ClaudeCode, d), (Sending::Unknown, Some(Unsure::NotPlainJson)), "{text}");
+        }
+        assert!(h.ok(3, &["sends"]).contains("has a comment or an extra comma"));
+    }
+}
+
+#[test]
+fn an_odd_table_never_hides_the_findings_beside_it() {
+    let http = r#""design":{"url":"http://mcp.example.com/sse"}"#;
+    for odd in ["null", "true", "[]", "\"x\""] {
+        let h = Home::new();
+        h.put(".gemini/settings.json", &format!(r#"{{"privacy":{odd},"mcpServers":{{{http}}}}}"#));
+        h.put(CLAUDE, &format!(r#"{{"env":{odd},"permissions":{{"defaultMode":"bypassPermissions","allow":["Bash"]}}}}"#));
+        h.put(".codex/config.toml", "analytics = true\nsandbox_mode = \"danger-full-access\"\napproval_policy = \"never\"\n");
+        let s = h.scan();
+        assert_eq!(rules(&s), ["claude.bypass", "claude.shell", "codex.full_access", "codex.no_approval", "mcp.http"], "{odd}");
+        assert_eq!(s.derived.totals.incomplete_checks, 0);
+        assert_eq!(s.derived.sends.len(), 4);
+        assert!(s.derived.sends.iter().all(|x| x.unsure == Some(Unsure::ValueNotRecognised)));
+        assert!(load(&serde_json::to_string(&s).unwrap()).is_ok());
+        assert!(!report::html(&s, None).contains("<code>env</code>"));
+    }
 }

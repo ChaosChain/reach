@@ -258,42 +258,42 @@ pub fn sends(snap: &Snapshot, x: &Sends) -> SendsStory {
             "usage data",
             "How Claude Code runs and which features you use. Anthropic says this never includes your code, prompts or file paths.",
             r#""DISABLE_TELEMETRY": "1""#,
-            ("“env” in ", "~/.claude/settings.json"),
+            ("under “env” in ", "~/.claude/settings.json"),
             "Features that Claude Code turns on remotely also stop, and Remote Control may not work.",
         ),
         (Family::ClaudeCode, Data::ErrorReports) => (
             "error reports",
             "Errors inside Claude Code. Anthropic says these are sent only for Pro, Max and Ultra sign-ins, with known secrets and file paths taken out first.",
             r#""DISABLE_ERROR_REPORTING": "1""#,
-            ("“env” in ", "~/.claude/settings.json"),
+            ("under “env” in ", "~/.claude/settings.json"),
             "",
         ),
         (Family::Codex, _) => (
             "usage data",
             "Anonymous usage and health data. OpenAI says it doesn’t identify you.",
-            "[analytics]\nenabled = false",
-            ("", "~/.codex/config.toml"),
+            "enabled = false",
+            ("under “[analytics]” in ", "~/.codex/config.toml"),
             "This doesn’t stop an OpenTelemetry export you set up yourself.",
         ),
         (Family::GeminiCli, _) => (
             "usage data",
             "Which tools ran, for how long, and which model was used. Google says this never includes your prompts, answers or files.",
             r#""usageStatisticsEnabled": false"#,
-            ("“privacy” in ", "~/.gemini/settings.json"),
+            ("under “privacy” in ", "~/.gemini/settings.json"),
             "",
         ),
         (_, Data::UsageData) => (
             "usage data",
             "How VS Code, and the extensions that follow its setting, are used.",
             r#""telemetry.telemetryLevel": "off""#,
-            ("", "your VS Code user settings (settings.json)"),
+            ("in ", "your VS Code user settings (settings.json)"),
             "Microsoft says some extensions may not follow this setting.",
         ),
         (_, Data::ErrorReports) => (
             "crash and error reports",
             "Crashes and errors in VS Code, and in the extensions that follow its setting.",
             r#""telemetry.telemetryLevel": "off""#,
-            ("", "your VS Code user settings (settings.json)"),
+            ("in ", "your VS Code user settings (settings.json)"),
             "Microsoft says some extensions may not follow this setting.",
         ),
     };
@@ -308,6 +308,7 @@ pub fn sends(snap: &Snapshot, x: &Sends) -> SendsStory {
     let decided = match (x.unsure, x.state) {
         (Some(Unsure::FileNotRead), _) => Some(format!("Reach couldn’t read {at}, which could change this.")),
         (Some(Unsure::FolderMoved), _) => Some("An environment setting moved this agent’s folder, and Reach only checks the usual one.".into()),
+        (Some(Unsure::NotPlainJson), _) => Some(format!("{at} has a comment or an extra comma. Claude Code doesn’t accept those and may ignore the file, so fix that first.")),
         (Some(Unsure::ValueNotRecognised), _) => Some(format!("Reach doesn’t recognise the value of {key} in {at}.")),
         (None, Sending::NotTurnedOff) if from.is_none() => None,
         (None, Sending::NotTurnedOff) => Some(format!("{key} in {at} leaves it on.")),
@@ -355,8 +356,9 @@ pub fn sends_lines(snap: &Snapshot) -> Vec<(&'static str, String)> {
 }
 
 /// What these settings can't settle, whatever they say.
-pub const SENDS_LIMITS: [&str; 3] = [
+pub const SENDS_LIMITS: [&str; 4] = [
     "Your prompts, and what an agent reads to answer them, still go to the company that runs its model. These settings don’t change that.",
     "Reach reads settings. It doesn’t watch what is sent, and it can’t see data an agent sends without a setting for it.",
-    "Your shell, a command-line option or an administrator can also change these. Reach doesn’t see those.",
+    "It covers only the settings named here. Feedback, surveys and other requests have their own settings, which Reach doesn’t check.",
+    "Your shell, a command-line option or an administrator’s settings elsewhere can also change these. So can a mistake in a settings file, if the agent ignores the file because of it.",
 ];

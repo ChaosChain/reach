@@ -10,6 +10,11 @@ const PRESENT: [&str; 3] = ["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "DISABLE
 const NO_TRACK: &str = "DO_NOT_TRACK";
 const PROVIDERS: [&str; 4] = ["CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_USE_ANTHROPIC_AWS"];
 const HOST: &str = "CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST";
+const MOVED: &str = "CLAUDE_CONFIG_DIR";
+/// The tables that hold these settings. Stored only when one isn't a table.
+const TABLES: [&str; 4] = ["env", "analytics", "privacy", "telemetry"];
+/// Stored when a Claude Code file has comments or trailing commas.
+const FORMAT: &str = "format";
 const CODEX: &str = "analytics.enabled";
 const GEMINI: &str = "privacy.usageStatisticsEnabled";
 const LEVEL: &str = "telemetry.telemetryLevel";
@@ -20,7 +25,7 @@ pub const UNCLEAR: &str = "unclear";
 
 /// Whether a stored setting is one of these, and not a permission setting.
 pub fn is_key(key: &str) -> bool {
-    key.starts_with("env.") || [CODEX, GEMINI, LEVEL].contains(&key) || OLD.contains(&key)
+    key.starts_with("env.") || key == FORMAT || TABLES.contains(&key) || [CODEX, GEMINI, LEVEL].contains(&key) || OLD.contains(&key)
 }
 
 type Switches = Vec<(String, &'static str)>;
@@ -33,11 +38,21 @@ fn switch(v: &Value) -> &'static str {
     }
 }
 
-/// The `env` block of a Claude Code settings file. Keeps no value.
-pub fn claude(m: &Map<String, Value>) -> Result<Switches, Reason> {
-    let Some(env) = m.get("env") else { return Ok(vec![]) };
-    let env = env.as_object().ok_or(Reason::UnexpectedShape)?;
+/// The `env` block of a Claude Code settings file. Keeps no value. `plain` is
+/// false for text only a forgiving reader accepts, which Claude Code isn't.
+pub fn claude(m: &Map<String, Value>, plain: bool) -> Switches {
     let mut out = vec![];
+    if !plain {
+        out.push((FORMAT.to_string(), "not_plain_json"));
+    }
+    let Some(env) = m.get("env") else { return out };
+    let Some(env) = env.as_object() else {
+        out.push(("env".to_string(), UNCLEAR));
+        return out;
+    };
+    if env.get(MOVED).is_some_and(|v| v.as_str() != Some("")) {
+        out.push((format!("env.{MOVED}"), "set"));
+    }
     for name in PRESENT {
         if let Some(v) = env.get(name) {
             out.push((format!("env.{name}"), v.as_str().map_or(UNCLEAR, |v| if v.is_empty() { "empty" } else { "set" })));
@@ -57,21 +72,25 @@ pub fn claude(m: &Map<String, Value>) -> Result<Switches, Reason> {
             ));
         }
     }
-    Ok(out)
+    out
 }
 
 /// One true-or-false setting inside a named table.
-fn nested(m: &Map<String, Value>, key: &str) -> Result<Switches, Reason> {
+fn nested(m: &Map<String, Value>, key: &str) -> Switches {
     let (table, name) = key.split_once('.').unwrap_or((key, ""));
     match m.get(table) {
-        None => Ok(vec![]),
-        Some(t) => Ok(t.as_object().ok_or(Reason::UnexpectedShape)?.get(name).map(|v| (key.to_string(), switch(v))).into_iter().collect()),
+        None => vec![],
+        // The rest of the file still counts, so its findings must not be lost.
+        Some(t) => match t.as_object() {
+            None => vec![(table.to_string(), UNCLEAR)],
+            Some(t) => t.get(name).map(|v| (key.to_string(), switch(v))).into_iter().collect(),
+        },
     }
 }
-pub fn codex(m: &Map<String, Value>) -> Result<Switches, Reason> {
+pub fn codex(m: &Map<String, Value>) -> Switches {
     nested(m, CODEX)
 }
-pub fn gemini(m: &Map<String, Value>) -> Result<Switches, Reason> {
+pub fn gemini(m: &Map<String, Value>) -> Switches {
     nested(m, GEMINI)
 }
 
@@ -79,9 +98,10 @@ pub fn vs_code(m: &Map<String, Value>) -> Switches {
     let mut out = vec![];
     if let Some(v) = m.get(LEVEL) {
         out.push((LEVEL.to_string(), ["all", "error", "crash", "off"].into_iter().find(|k| v.as_str() == Some(k)).unwrap_or(UNCLEAR)));
-    } else if m.contains_key("telemetry") {
+    }
+    if m.contains_key("telemetry") {
         // Written as a table instead of a dotted name. VS Code decides whether that counts.
-        out.push((LEVEL.to_string(), UNCLEAR));
+        out.push(("telemetry".to_string(), UNCLEAR));
     }
     out.extend(OLD.iter().filter_map(|k| Some((k.to_string(), switch(m.get(*k)?)))));
     out
@@ -101,8 +121,8 @@ fn files(f: Family) -> &'static [&'static str] {
 enum Won<'a> {
     By(&'a Setting),
     Nobody,
-    /// A file that would have come first couldn't be read.
-    Hidden(Unsure, &'a str),
+    /// A file that would have come first can't be relied on.
+    Hidden(Unsure, &'a str, Option<&'a str>),
 }
 
 struct View<'a> {
@@ -114,19 +134,28 @@ struct View<'a> {
 impl<'a> View<'a> {
     fn moved(&self) -> bool {
         let place = format!("{}.location", name_of(&self.family));
+        let row = format!("env.{MOVED}");
         self.coverage.iter().any(|c| c.source == place)
+            || self.settings.iter().any(|s| s.family == self.family && s.scope != Scope::Workspace && s.key == row)
     }
 
     fn winner(&self, key: &str) -> Won<'a> {
         for file in files(self.family) {
             let Some(c) = self.coverage.iter().find(|c| c.source == *file) else { continue };
             if c.scope == Scope::User && self.moved() {
-                return Won::Hidden(Unsure::FolderMoved, file);
+                return Won::Hidden(Unsure::FolderMoved, file, None);
             }
             if c.status == Status::Unavailable {
-                return Won::Hidden(Unsure::FileNotRead, file);
+                return Won::Hidden(Unsure::FileNotRead, file, None);
             }
-            if let Some(s) = self.settings.iter().find(|s| s.source == *file && s.key == key && s.profile.is_none()) {
+            let row = |key: &str| self.settings.iter().find(|s| s.source == *file && s.key == key && s.profile.is_none());
+            if row(FORMAT).is_some() {
+                return Won::Hidden(Unsure::NotPlainJson, file, None);
+            }
+            if let Some(s) = TABLES.iter().find_map(|t| row(t)) {
+                return Won::Hidden(Unsure::ValueNotRecognised, file, Some(&s.key));
+            }
+            if let Some(s) = row(key) {
                 return Won::By(s);
             }
         }
@@ -148,18 +177,16 @@ impl<'a> View<'a> {
         };
         let doubt = |name: &str| match self.winner(&format!("env.{name}")) {
             Won::By(s) if s.value == UNCLEAR => Some(self.unknown(data, Unsure::ValueNotRecognised, &s.source, Some(&s.key))),
-            Won::Hidden(why, file) => Some(self.unknown(data, why, file, None)),
+            Won::Hidden(why, file, key) => Some(self.unknown(data, why, file, key)),
             _ => None,
         };
         if let Some(s) = switches.iter().find_map(|n| on(n)) {
             return self.row(data, Sending::Off, Some(s));
         }
-        // With a cloud provider both start off. An app that starts Claude Code
-        // for you can turn usage data back on.
-        if let Some(s) = PROVIDERS.iter().find_map(|n| on(n)) {
-            if data == Data::ErrorReports || (on(HOST).is_none() && doubt(HOST).is_none()) {
-                return self.row(data, Sending::OffByDefault, Some(s));
-            }
+        // With a cloud provider both start off. When another app hosts Claude
+        // Code, the provider in these files is ignored.
+        if let (Some(s), Won::Nobody) = (PROVIDERS.iter().find_map(|n| on(n)), self.winner(&format!("env.{HOST}"))) {
+            return self.row(data, Sending::OffByDefault, Some(s));
         }
         let doubts = switches.iter().chain(&PROVIDERS).chain(&[HOST]).find_map(|n| doubt(n));
         // Name the file that blanks the usual switch: a change below it won't count.
@@ -179,7 +206,7 @@ impl<'a> View<'a> {
                 _ => self.unknown(data, Unsure::ValueNotRecognised, &s.source, Some(&s.key)),
             },
             Won::Nobody => self.row(data, Sending::NotTurnedOff, None),
-            Won::Hidden(why, file) => self.unknown(data, why, file, None),
+            Won::Hidden(why, file, key) => self.unknown(data, why, file, key),
         }
     }
 
@@ -189,7 +216,7 @@ impl<'a> View<'a> {
             return self.row(data, Sending::Off, Some(s));
         }
         let level = match self.winner(LEVEL) {
-            Won::Hidden(why, file) => return self.unknown(data, why, file, None),
+            Won::Hidden(why, file, key) => return self.unknown(data, why, file, key),
             Won::By(s) => Some(s),
             Won::Nobody => None,
         };

@@ -75,7 +75,7 @@ pub const VS_CODE_SETTINGS: &str = "vs_code.settings";
 pub const CLAUDE_PROJECT: &str = "claude_code.state_project";
 
 /// Settings that move an agent's files somewhere Reach does not look.
-pub const MOVED_BY: [(&str, Family, &str); 2] = [("CLAUDE_CONFIG_DIR", Family::ClaudeCode, ".claude"), ("CODEX_HOME", Family::Codex, ".codex")];
+pub const MOVED_BY: [(&str, Family, &str); 3] = [("CLAUDE_CONFIG_DIR", Family::ClaudeCode, ".claude"), ("CODEX_HOME", Family::Codex, ".codex"), ("GEMINI_CLI_HOME", Family::GeminiCli, "")];
 
 /// (kind, path under home). Metadata only.
 pub const CREDENTIALS: [(&str, &str); 15] = [

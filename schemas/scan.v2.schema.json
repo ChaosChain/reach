@@ -731,6 +731,7 @@
           "enum": [
            "file_not_read",
            "folder_moved",
+           "not_plain_json",
            "value_not_recognised"
           ]
          },
