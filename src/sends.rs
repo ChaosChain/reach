@@ -14,7 +14,7 @@ const MOVED: &str = "CLAUDE_CONFIG_DIR";
 /// The tables that hold these settings. Stored only when one isn't a table.
 const TABLES: [&str; 4] = ["env", "analytics", "privacy", "telemetry"];
 /// Stored when a Claude Code file has comments or trailing commas.
-const FORMAT: &str = "format";
+pub const FORMAT: &str = "format";
 const CODEX: &str = "analytics.enabled";
 const GEMINI: &str = "privacy.usageStatisticsEnabled";
 const LEVEL: &str = "telemetry.telemetryLevel";
@@ -42,9 +42,6 @@ fn switch(v: &Value) -> &'static str {
 /// false for text only a forgiving reader accepts, which Claude Code isn't.
 pub fn claude(m: &Map<String, Value>, plain: bool) -> Switches {
     let mut out = vec![];
-    if !plain {
-        out.push((FORMAT.to_string(), "not_plain_json"));
-    }
     let Some(env) = m.get("env") else { return out };
     let Some(env) = env.as_object() else {
         out.push(("env".to_string(), UNCLEAR));
@@ -60,7 +57,8 @@ pub fn claude(m: &Map<String, Value>, plain: bool) -> Switches {
     }
     // Ordinary on and off values.
     for name in PROVIDERS.into_iter().chain([NO_TRACK, HOST]) {
-        if let Some(v) = env.get(name) {
+        // An empty host setting is the same as none.
+        if let Some(v) = env.get(name).filter(|v| name != HOST || v.as_str() != Some("")) {
             let v = v.as_str().map(str::to_ascii_lowercase);
             out.push((
                 format!("env.{name}"),
@@ -71,6 +69,10 @@ pub fn claude(m: &Map<String, Value>, plain: bool) -> Switches {
                 },
             ));
         }
+    }
+    // Only matters when the file would have settled something.
+    if !plain && !out.is_empty() {
+        out.push((FORMAT.to_string(), "not_plain_json"));
     }
     out
 }

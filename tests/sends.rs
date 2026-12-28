@@ -55,6 +55,7 @@ fn claude_code_switches_follow_their_own_rules() {
         (r#""CLAUDE_CODE_USE_BEDROCK":"0""#, [NotTurnedOff, NotTurnedOff]),
         (r#""CLAUDE_CODE_USE_VERTEX":"1","CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST":"1""#, [NotTurnedOff, NotTurnedOff]),
         (r#""CLAUDE_CODE_USE_VERTEX":"1","CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST":"0""#, [NotTurnedOff, NotTurnedOff]),
+        (r#""CLAUDE_CODE_USE_VERTEX":"1","CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST":"""#, [OffByDefault, OffByDefault]),
         (r#""CLAUDE_CODE_USE_VERTEX":"1","CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST":"?""#, [Unknown, Unknown]),
         (r#""DISABLE_TELEMETRY":"1","CLAUDE_CONFIG_DIR":"/elsewhere""#, [Unknown, Unknown]),
         (r#""DISABLE_TELEMETRYX":"1","disable_telemetry":"1""#, [NotTurnedOff, NotTurnedOff]),
@@ -175,6 +176,7 @@ fn vs_code_levels_and_older_settings() {
         (r#"{"telemetry":{"telemetryLevel":"off"}}"#, [Unknown, Unknown]),
         (r#"{"telemetry.telemetryLevel":"off","telemetry":{"telemetryLevel":"all"}}"#, [Unknown, Unknown]),
         ("", [NotTurnedOff, NotTurnedOff]),
+        ("// nothing yet\n/* or here */", [NotTurnedOff, NotTurnedOff]),
         (r#"{"telemetry.telemetryLevel":"all","telemetry.enableTelemetry":false}"#, [Off, Off]),
         (r#"{"telemetry.enableCrashReporter":false}"#, [Off, Off]),
         (r#"{"telemetry.enableTelemetry":true}"#, [NotTurnedOff, NotTurnedOff]),
@@ -250,7 +252,7 @@ fn the_words_say_settings_and_not_sending() {
     h.put(".codex/config.toml", "");
     h.put(".cursor/mcp.json", &servers(""));
     let out = h.ok(0, &["sends"]);
-    for want in ["Usage data: turned off.", "Set by env.DISABLE_TELEMETRY in ~/.claude/settings.json.", "Error reports: not turned off.", "set this under “env” in ~/.claude/settings.json:", r#""DISABLE_ERROR_REPORTING": "1""#, "set this under “[analytics]” in ~/.codex/config.toml:", "      enabled = false", "Not covered yet: Cursor.", "It doesn’t watch what is sent"] {
+    for want in ["Usage data: turned off.", "Set by env.DISABLE_TELEMETRY in ~/.claude/settings.json.", "Error reports: not turned off.", "set this under “env” in ~/.claude/settings.json:", r#""DISABLE_ERROR_REPORTING": "1""#, "set this in ~/.codex/config.toml:\n      [analytics]\n      enabled = false", "Not covered yet: Cursor.", "It doesn’t watch what is sent"] {
         assert!(out.contains(want), "{want}\n{out}");
     }
     assert!(!out.contains(r#""DISABLE_TELEMETRY": "1""#));
@@ -276,7 +278,34 @@ fn a_file_claude_code_would_refuse_settles_nothing() {
         for d in [Data::UsageData, Data::ErrorReports] {
             assert_eq!(state(&s, Family::ClaudeCode, d), (Sending::Unknown, Some(Unsure::NotPlainJson)), "{text}");
         }
-        assert!(h.ok(3, &["sends"]).contains("has a comment or an extra comma"));
+        let out = h.ok(3, &["sends"]);
+        assert!(out.contains("has a comment or an extra comma") && !out.contains("To turn it off, set this under “env”"), "{out}");
+        h.put(CLAUDE, &format!("{{{off}}}"));
+        let c = compare(&s, &h.scan()).unwrap();
+        assert_eq!((c.changed[0].before.as_str(), c.changed[0].after.as_str()), ("has comments or extra commas", "plain JSON"));
+    }
+}
+
+#[test]
+fn a_commented_project_file_with_no_switch_changes_nothing() {
+    let h = Home::new();
+    h.put(CLAUDE, r#"{"env":{"DISABLE_TELEMETRY":"1"}}"#);
+    h.put("project/.claude/settings.json", "{ // ours\n\"permissions\":{}}");
+    assert_eq!(state(&h.scan_in(&h.0.join("project")), Family::ClaudeCode, Data::UsageData), (Sending::Off, None));
+}
+
+#[test]
+fn following_the_advice_turns_it_off() {
+    let style = Style { width: 300, bold: false };
+    for start in ["", "model = \"x\"\n", "[analytics]\nenabled = true\n"] {
+        let h = Home::new();
+        h.put(".codex/config.toml", start);
+        let out = terminal::sends(&h.scan(), &style);
+        let lines: Vec<&str> = out.lines().filter_map(|l| l.strip_prefix("      ")).collect();
+        // Replace the old line when there is one, otherwise paste what was shown.
+        let next = if start.contains("enabled") { start.replace("enabled = true", lines[0]) } else { format!("{start}{}\n", lines.join("\n")) };
+        h.put(".codex/config.toml", &next);
+        assert_eq!(state(&h.scan(), Family::Codex, Data::UsageData), (Sending::Off, None), "{next}");
     }
 }
 

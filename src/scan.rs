@@ -219,8 +219,8 @@ pub fn scan(o: &Options) -> Snapshot {
         let mut plain = true;
         let parsed = reader.text(root, &s.rel).and_then(|t| {
             plain = s.shape != Shape::ClaudeSettings || parse::is_plain_json(&t);
-            // VS Code treats an empty settings file as no settings.
-            let t = if s.shape == Shape::VsCodeSettings && t.trim().is_empty() { "{}".into() } else { t };
+            // To VS Code, a file with nothing but comments has no settings.
+            let t = if s.shape == Shape::VsCodeSettings && parse::without_comments(&t).trim().is_empty() { "{}".into() } else { t };
             if s.shape == Shape::CodexToml { parse::toml(&t) } else { parse::json(&t) }.map_err(Miss::Refused)
         });
         let state = s.shape == Shape::ClaudeState;

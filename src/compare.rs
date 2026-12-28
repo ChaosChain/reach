@@ -281,9 +281,9 @@ pub fn compare(before: &Snapshot, after: &Snapshot) -> Result<Comparison, Mismat
     let slots: BTreeSet<&str> = before.settings.iter().chain(&after.settings).filter(|s| known(&s.source)).map(|s| s.id.as_str()).collect();
     for id in slots {
         let (w, n) = (before.setting(id), after.setting(id));
-        let value = |s: Option<&Setting>| s.map_or("not set".to_string(), |s| s.value.clone());
+        let value = |s: Option<&Setting>| s.map(|s| s.value.clone());
         if let (true, Some(s)) = (value(w) != value(n), w.or(n)) {
-            out.changed.push(Change { name: s.profile.clone().map_or_else(|| words::family(s.family).to_string(), |p| format!("{} profile {p}", words::family(s.family))), place: place(before, &s.source), what: "setting", before: format!("{} {}", s.key, value(w)), after: format!("{} {}", s.key, value(n)) });
+            out.changed.push(Change { name: s.profile.clone().map_or_else(|| words::family(s.family).to_string(), |p| format!("{} profile {p}", words::family(s.family))), place: place(before, &s.source), what: "setting", before: words::setting(&s.key, value(w).as_deref()), after: words::setting(&s.key, value(n).as_deref()) });
         }
     }
 

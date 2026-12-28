@@ -59,7 +59,7 @@ impl<'de> Deserialize<'de> for Strict {
 
 /// Removes comments and trailing commas, as VS Code and Gemini CLI allow.
 /// Text inside strings is left alone.
-fn without_comments(text: &str) -> String {
+pub fn without_comments(text: &str) -> String {
     let b = text.as_bytes();
     let mut out: Vec<u8> = Vec::with_capacity(b.len());
     let mut comma: Option<usize> = None;

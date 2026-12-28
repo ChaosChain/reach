@@ -248,6 +248,9 @@ pub struct SendsStory {
     pub note: &'static str,
 }
 
+const CODEX_SENDS: &str = "Anonymous usage and health data. OpenAI says it doesn’t identify you.";
+const CODEX_NOTE: &str = "This doesn’t stop an OpenTelemetry export you set up yourself.";
+
 pub fn sends(snap: &Snapshot, x: &Sends) -> SendsStory {
     let from = x.source.as_deref().and_then(|s| snap.coverage.iter().find(|c| c.source == s));
     let at = from.map(|c| plain_path(&c.location)).unwrap_or_default();
@@ -268,12 +271,20 @@ pub fn sends(snap: &Snapshot, x: &Sends) -> SendsStory {
             ("under “env” in ", "~/.claude/settings.json"),
             "",
         ),
-        (Family::Codex, _) => (
+        // The table is there already, and a second one would break the file.
+        (Family::Codex, _) if x.key.as_deref() == Some("analytics.enabled") => (
             "usage data",
-            "Anonymous usage and health data. OpenAI says it doesn’t identify you.",
+            CODEX_SENDS,
             "enabled = false",
             ("under “[analytics]” in ", "~/.codex/config.toml"),
-            "This doesn’t stop an OpenTelemetry export you set up yourself.",
+            CODEX_NOTE,
+        ),
+        (Family::Codex, _) => (
+            "usage data",
+            CODEX_SENDS,
+            "[analytics]\nenabled = false",
+            ("in ", "~/.codex/config.toml"),
+            CODEX_NOTE,
         ),
         (Family::GeminiCli, _) => (
             "usage data",
@@ -309,6 +320,7 @@ pub fn sends(snap: &Snapshot, x: &Sends) -> SendsStory {
         (Some(Unsure::FileNotRead), _) => Some(format!("Reach couldn’t read {at}, which could change this.")),
         (Some(Unsure::FolderMoved), _) => Some("An environment setting moved this agent’s folder, and Reach only checks the usual one.".into()),
         (Some(Unsure::NotPlainJson), _) => Some(format!("{at} has a comment or an extra comma. Claude Code doesn’t accept those and may ignore the file, so fix that first.")),
+        (Some(Unsure::ValueNotRecognised), _) if key == "telemetry" => Some(format!("“telemetry” is written as a group in {at}, and Reach can’t tell what VS Code makes of that. Remove the group first.")),
         (Some(Unsure::ValueNotRecognised), _) => Some(format!("Reach doesn’t recognise the value of {key} in {at}.")),
         (None, Sending::NotTurnedOff) if from.is_none() => None,
         (None, Sending::NotTurnedOff) => Some(format!("{key} in {at} leaves it on.")),
@@ -317,7 +329,7 @@ pub fn sends(snap: &Snapshot, x: &Sends) -> SendsStory {
     let off = matches!(x.state, Sending::Off | Sending::OffByDefault);
     // Say where a change would count: the file that decides now, if it isn't yours alone.
     let managed = from.is_some_and(|c| c.scope == Scope::Managed);
-    let turn_off = match (off || x.unsure == Some(Unsure::FolderMoved), managed, here) {
+    let turn_off = match (off || matches!(x.unsure, Some(Unsure::FolderMoved | Unsure::NotPlainJson)), managed, here) {
         (true, ..) => None,
         (_, true, _) => None,
         (_, _, true) => Some((format!("{part}{at}"), write)),
@@ -331,6 +343,17 @@ pub fn sends(snap: &Snapshot, x: &Sends) -> SendsStory {
         decided,
         note: if turn_off.is_some() { note } else { "" },
         turn_off,
+    }
+}
+
+/// One stored setting, for a list of changes.
+pub fn setting(key: &str, value: Option<&str>) -> String {
+    match (key, value) {
+        (crate::sends::FORMAT, None) => "plain JSON".into(),
+        (crate::sends::FORMAT, _) => "has comments or extra commas".into(),
+        (_, None) => format!("{key} not set"),
+        (_, Some(crate::sends::UNCLEAR)) => format!("{key} not recognised"),
+        (_, Some(v)) => format!("{key} {v}"),
     }
 }
 
