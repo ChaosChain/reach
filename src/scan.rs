@@ -147,7 +147,7 @@ impl Rows {
         if truth("disableAllHooks")? {
             self.setting(s, None, "hooks", "all_disabled");
         }
-        self.sends(s, sends::claude(m, plain));
+        self.sends(s, sends::claude(m, plain, s.scope == Scope::Managed));
         Ok(())
     }
 
@@ -194,6 +194,57 @@ fn every_command(rule: &str) -> bool {
     rule == "Bash" || rule.strip_prefix("Bash(").and_then(|r| r.strip_suffix(')')).is_some_and(|r| matches!(r.trim(), "" | "*" | ":*" | "*:*" | "**"))
 }
 
+/// The files in the managed settings folder, merged the way Claude Code does it.
+/// One unreadable file leaves the whole folder unread: any of them can overrule another.
+fn dropins(reader: &Reader, root: &Path, plain: &mut bool) -> Result<Map<String, Value>, Miss> {
+    let folder = Path::new("managed-settings.d");
+    let names = reader.names(root, folder)?;
+    let mut files = vec![];
+    for name in names.iter().filter(|n| n.ends_with(".json") && !n.starts_with('.')) {
+        let text = reader.text(root, &folder.join(name)).map_err(|m| if m == Miss::Absent { Miss::Refused(Reason::ChangedWhileReading) } else { m })?;
+        let text = or_empty(text);
+        *plain &= parse::is_plain_json(&text);
+        files.push((name, parse::json(&text).map_err(Miss::Refused)?));
+    }
+    if files.is_empty() {
+        return Err(Miss::Absent);
+    }
+    let all = |files: &[(&String, Map<String, Value>)]| {
+        let mut merged = Map::new();
+        files.iter().for_each(|(_, m)| merge(&mut merged, m.clone()));
+        merged
+    };
+    let mut merged = all(&files);
+    // The documentation says alphabetical, not what that means for capitals and
+    // other alphabets. When it would change the answer, there isn't one.
+    files.sort_by_cached_key(|(n, _)| n.to_lowercase().encode_utf16().collect::<Vec<_>>());
+    if all(&files).get("env") != merged.get("env") {
+        merged.insert("env".into(), Value::Null);
+    }
+    Ok(merged)
+}
+
+/// Claude Code reads an empty managed file as one with no settings.
+fn or_empty(text: String) -> String {
+    if text.trim().is_empty() { "{}".into() } else { text }
+}
+
+/// Groups merge, lists join and a later value replaces an earlier one. When the
+/// two aren't the same kind of thing, what is left is a value nothing accepts.
+fn merge(into: &mut Map<String, Value>, next: Map<String, Value>) {
+    let grouped = |v: &Value| v.is_object() || v.is_array();
+    for (key, new) in next {
+        match (into.get_mut(&key), new) {
+            (Some(Value::Object(old)), Value::Object(new)) => merge(old, new),
+            (Some(Value::Array(old)), Value::Array(new)) => old.extend(new),
+            (Some(old), new) => *old = if grouped(old) || grouped(&new) { Value::Null } else { new },
+            (None, new) => {
+                into.insert(key, new);
+            }
+        }
+    }
+}
+
 pub fn scan(o: &Options) -> Snapshot {
     let reader = Reader::default();
     let mut rows = Rows::default();
@@ -217,12 +268,13 @@ pub fn scan(o: &Options) -> Snapshot {
             continue;
         };
         let mut plain = true;
-        let parsed = reader.text(root, &s.rel).and_then(|t| {
+        let parsed = if s.key == MANAGED_DROPINS { dropins(&reader, root, &mut plain) } else { reader.text(root, &s.rel).and_then(|t| {
+            let t = if s.key == MANAGED_SETTINGS { or_empty(t) } else { t };
             plain = s.shape != Shape::ClaudeSettings || parse::is_plain_json(&t);
             // To VS Code, a file with nothing but comments has no settings.
             let t = if s.shape == Shape::VsCodeSettings && parse::without_comments(&t).trim().is_empty() { "{}".into() } else { t };
             if s.shape == Shape::CodexToml { parse::toml(&t) } else { parse::json(&t) }.map_err(Miss::Refused)
-        });
+        }) };
         let state = s.shape == Shape::ClaudeState;
         let result = match &parsed {
             Err(Miss::Absent) => Err(None),

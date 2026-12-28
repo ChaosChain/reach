@@ -130,6 +130,113 @@ fn a_file_reach_could_not_read_is_never_called_off_or_on() {
     assert!(String::from_utf8(o.stdout).unwrap().contains("Usage data: not known."));
 }
 
+/// The administrator's folder is read after the administrator's file, in name order.
+#[test]
+fn a_later_managed_file_overrules_an_earlier_one() {
+    use Sending::*;
+    let track = |v: &str| format!(r#"{{"env":{{"DO_NOT_TRACK":"{v}"}}}}"#);
+    let usage = |files: &[(&str, &str)]| {
+        let h = Home::new();
+        h.put(CLAUDE, "{}");
+        for (name, text) in files {
+            h.put(&format!("managed/{name}"), text);
+        }
+        state(&h.scan(), Family::ClaudeCode, Data::UsageData)
+    };
+    let (on, off) = (track("0"), track("1"));
+    let base = "managed-settings.json";
+    let unread = (Unknown, Some(Unsure::FileNotRead));
+    type Files<'a> = &'a [(&'a str, &'a str)];
+    let cases: &[(Files, (Sending, Option<Unsure>))] = &[
+        // The file says off, and the folder turns it back on.
+        (&[(base, &off), ("managed-settings.d/90-team.json", &on)], (NotTurnedOff, None)),
+        (&[(base, &on), ("managed-settings.d/90-team.json", &off)], (Off, None)),
+        // Name order decides, not the order they were written.
+        (&[("managed-settings.d/90-b.json", &on), ("managed-settings.d/10-a.json", &off)], (NotTurnedOff, None)),
+        (&[("managed-settings.d/90-b.json", &off), ("managed-settings.d/10-a.json", &on)], (Off, None)),
+        // A file about something else leaves the earlier answer alone.
+        (&[(base, &off), ("managed-settings.d/20-x.json", r#"{"env":{"OTHER":"1"},"model":"x"}"#)], (Off, None)),
+        (&[(base, &off), ("managed-settings.d/20-x.json", "")], (Off, None)),
+        // Hidden files, and files that aren't .json, don't count.
+        (&[(base, &off), ("managed-settings.d/.90.json", &on), ("managed-settings.d/90.json.bak", &on)], (Off, None)),
+        // One bad file could say anything, whatever the rest say.
+        (&[(base, &off), ("managed-settings.d/50.json", "{ broken"), ("managed-settings.d/90.json", &off)], unread),
+        (&[(base, &off), ("managed-settings.d/50.json", "[]")], unread),
+        (&[(base, &off), ("managed-settings.d/50.json/inside", "")], unread),
+        (&[(base, &off), ("managed-settings.d/50.json", r#"{"env":"none"}"#), ("managed-settings.d/60.json", &off)], (Unknown, Some(Unsure::ValueNotRecognised))),
+        (&[(base, &off), ("managed-settings.d/50.json", r#"{"env":{"DO_NOT_TRACK":"1"},}"#)], (Unknown, Some(Unsure::NotPlainJson))),
+    ];
+    for (files, want) in cases {
+        assert_eq!(usage(files), *want, "{files:?}");
+    }
+
+    // Permission can be missing for the file, or for the whole folder.
+    if unsafe { libc::getuid() } != 0 {
+        for (path, mode) in [("managed/managed-settings.d/90.json", 0o600), ("managed/managed-settings.d", 0o755)] {
+            let h = Home::new();
+            h.put(CLAUDE, "{}");
+            h.put("managed/managed-settings.json", &off);
+            h.put("managed/managed-settings.d/90.json", &on);
+            h.mode(path, 0);
+            let s = h.scan();
+            h.mode(path, mode);
+            assert_eq!(state(&s, Family::ClaudeCode, Data::UsageData), unread, "{path}");
+        }
+    }
+
+    // The words name the folder that decides, and offer no fix that wouldn't count.
+    let h = Home::new();
+    h.put(CLAUDE, "{}");
+    h.put("managed/managed-settings.json", r#"{"env":{"DISABLE_TELEMETRY":"1"}}"#);
+    h.put("managed/managed-settings.d/90-team.json", r#"{"env":{"DISABLE_TELEMETRY":""}}"#);
+    let s = h.scan();
+    let out = terminal::sends(&s, &Style { width: 200, bold: false });
+    assert!(out.contains("Usage data: not turned off."), "{out}");
+    assert!(out.contains("managed-settings.d/*.json leaves it on. Only an administrator can change that file."), "{out}");
+    assert!(!out.contains(r#""DISABLE_TELEMETRY": "1""#), "{out}");
+    assert!(load(&serde_json::to_string(&s).unwrap()).is_ok());
+}
+
+/// Files in the folder add to each other, and the rest of each one still counts.
+#[test]
+fn managed_files_are_merged_and_not_replaced() {
+    let scan = |files: &[(&str, &str)]| {
+        let h = Home::new();
+        h.put(CLAUDE, r#"{"permissions":{"defaultMode":"bypassPermissions"}}"#);
+        h.put("managed/managed-settings.json", r#"{"env":{"DISABLE_TELEMETRY":"1"}}"#);
+        for (name, text) in files {
+            h.put(&format!("managed/managed-settings.d/{name}"), text);
+        }
+        h.scan()
+    };
+    let usage = |files: &[(&str, &str)]| state(&scan(files), Family::ClaudeCode, Data::UsageData);
+    let blank = r#"{"env":{"DISABLE_TELEMETRY":""}}"#;
+    let set = r#"{"env":{"DISABLE_TELEMETRY":"1"}}"#;
+    let unclear = (Sending::Unknown, Some(Unsure::ValueNotRecognised));
+    // The second file's `env` doesn't remove the first one's.
+    assert_eq!(usage(&[("10.json", blank), ("90.json", r#"{"env":{"OTHER":"1"}}"#)]), (Sending::NotTurnedOff, None));
+    // Two kinds of value for one switch.
+    assert_eq!(usage(&[("10.json", set), ("90.json", r#"{"env":{"DISABLE_TELEMETRY":["1"]}}"#)]), unclear);
+    // Which of these comes last depends on what alphabetical means.
+    assert_eq!(usage(&[("B.json", blank), ("a.json", set)]), unclear);
+    assert_eq!(usage(&[("\u{ff21}.json", blank), ("\u{1f600}.json", set)]), unclear);
+    assert_eq!(usage(&[("B.json", set), ("a.json", set)]), (Sending::Off, None));
+    // Claude Code won't start with a comma like this, whatever the file is about.
+    assert_eq!(usage(&[("90.json", r#"{"model":"x",}"#)]), (Sending::Unknown, Some(Unsure::NotPlainJson)));
+    // Lists join, so a later one can't hide a finding.
+    let s = scan(&[("10.json", r#"{"permissions":{"allow":["Bash"]}}"#), ("90.json", r#"{"permissions":{"allow":["Read"]}}"#)]);
+    assert!(rules(&s).contains(&"claude.shell".to_string()), "{:?}", rules(&s));
+    // A block on skipping prompts counts from the folder too.
+    assert!(!reach::rules::bypass_blocked(&s.settings));
+    assert!(reach::rules::bypass_blocked(&scan(&[("10.json", r#"{"permissions":{"disableBypassPermissionsMode":"disable"}}"#)]).settings));
+
+    // An empty managed file has no settings. It isn't a broken one.
+    let h = Home::new();
+    h.put(CLAUDE, set);
+    h.put("managed/managed-settings.json", "");
+    assert_eq!(state(&h.scan(), Family::ClaudeCode, Data::UsageData), (Sending::Off, None));
+}
+
 #[test]
 fn codex_and_gemini_are_read_from_their_own_setting() {
     use Sending::*;

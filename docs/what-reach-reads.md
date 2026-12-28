@@ -19,6 +19,7 @@ Settings it reads
 
 Settings an administrator can add
   Claude Code     /Library/Application Support/ClaudeCode/managed-settings.json
+  Claude Code     /Library/Application Support/ClaudeCode/managed-settings.d/*.json
   Claude Code     /Library/Application Support/ClaudeCode/managed-mcp.json
 
 Settings it reads only in a folder you name with --workspace

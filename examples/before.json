@@ -49,6 +49,15 @@
     },
     {
       "confidence": "measured",
+      "source": "claude_code.managed_settings_folder",
+      "family": "claude_code",
+      "scope": "managed",
+      "location": "/Library/Application Support/ClaudeCode/managed-settings.d/*.json",
+      "status": "absent",
+      "reason": null
+    },
+    {
+      "confidence": "measured",
       "source": "claude_code.managed_mcp",
       "family": "claude_code",
       "scope": "managed",

@@ -319,7 +319,7 @@ pub fn sends(snap: &Snapshot, x: &Sends) -> SendsStory {
     let decided = match (x.unsure, x.state) {
         (Some(Unsure::FileNotRead), _) => Some(format!("Reach couldn’t read {at}, which could change this.")),
         (Some(Unsure::FolderMoved), _) => Some("An environment setting moved this agent’s folder, and Reach only checks the usual one.".into()),
-        (Some(Unsure::NotPlainJson), _) => Some(format!("{at} has a comment or an extra comma. Claude Code doesn’t accept those and may ignore the file, so fix that first.")),
+        (Some(Unsure::NotPlainJson), _) => Some(format!("{at} has a comment or an extra comma. Claude Code doesn’t accept those, so fix that first.")),
         (Some(Unsure::ValueNotRecognised), _) if key == "telemetry" => Some(format!("“telemetry” is written as a group in {at}, and Reach can’t tell what VS Code makes of that. Remove the group first.")),
         (Some(Unsure::ValueNotRecognised), _) => Some(format!("Reach doesn’t recognise the value of {key} in {at}.")),
         (None, Sending::NotTurnedOff) if from.is_none() => None,

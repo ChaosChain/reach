@@ -42,7 +42,8 @@ pub fn all() -> Vec<Source> {
     vec![
         s("claude_code.state", ClaudeCode, User, ClaudeState, home(".claude.json")),
         s("claude_code.settings", ClaudeCode, User, ClaudeSettings, home(".claude/settings.json")),
-        s("claude_code.managed_settings", ClaudeCode, Managed, ClaudeSettings, home("managed-settings.json")),
+        s(MANAGED_SETTINGS, ClaudeCode, Managed, ClaudeSettings, home("managed-settings.json")),
+        s(MANAGED_DROPINS, ClaudeCode, Managed, ClaudeSettings, home("managed-settings.d/*.json")),
         s("claude_code.managed_mcp", ClaudeCode, Managed, McpServers, home("managed-mcp.json")),
         s("claude_code.workspace_mcp", ClaudeCode, Workspace, McpServers, home(".mcp.json")),
         s("claude_code.workspace_settings", ClaudeCode, Workspace, ClaudeSettings, home(".claude/settings.json")),
@@ -70,6 +71,11 @@ pub fn overlaps_home(source: &Source, manifest: &[Source]) -> bool {
 /// Read only for what VS Code sends home. It can't add a finding, and having
 /// it doesn't mean an agent is set up.
 pub const VS_CODE_SETTINGS: &str = "vs_code.settings";
+
+/// Every file an administrator adds beside the managed settings, read as one.
+/// They apply after that file, in name order, so the last one to set a value wins.
+pub const MANAGED_DROPINS: &str = "claude_code.managed_settings_folder";
+pub const MANAGED_SETTINGS: &str = "claude_code.managed_settings";
 
 /// The entry for one project inside `~/.claude.json`.
 pub const CLAUDE_PROJECT: &str = "claude_code.state_project";

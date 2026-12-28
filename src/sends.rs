@@ -2,7 +2,7 @@
 //! sends to its maker. Settings only: Reach doesn't watch the network.
 //! Defaults and precedence come from each maker's documentation, December 2026.
 use crate::model::*;
-use crate::sources::VS_CODE_SETTINGS;
+use crate::sources::{MANAGED_DROPINS, MANAGED_SETTINGS, VS_CODE_SETTINGS};
 use serde_json::{Map, Value};
 
 /// Any value but an empty one counts, even `0`.
@@ -39,14 +39,23 @@ fn switch(v: &Value) -> &'static str {
 }
 
 /// The `env` block of a Claude Code settings file. Keeps no value. `plain` is
-/// false for text only a forgiving reader accepts, which Claude Code isn't.
-pub fn claude(m: &Map<String, Value>, plain: bool) -> Switches {
-    let mut out = vec![];
-    let Some(env) = m.get("env") else { return out };
-    let Some(env) = env.as_object() else {
-        out.push(("env".to_string(), UNCLEAR));
-        return out;
+/// false for text only a forgiving reader accepts, which Claude Code isn't. With
+/// a `managed` file like that it doesn't start at all.
+pub fn claude(m: &Map<String, Value>, plain: bool, managed: bool) -> Switches {
+    let mut out = match m.get("env").map(Value::as_object) {
+        None => vec![],
+        Some(None) => vec![("env".to_string(), UNCLEAR)],
+        Some(Some(env)) => claude_env(env),
     };
+    // Otherwise it only matters when the file would have settled something.
+    if !plain && (managed || !out.is_empty()) {
+        out.push((FORMAT.to_string(), "not_plain_json"));
+    }
+    out
+}
+
+fn claude_env(env: &Map<String, Value>) -> Switches {
+    let mut out = vec![];
     if env.get(MOVED).is_some_and(|v| v.as_str() != Some("")) {
         out.push((format!("env.{MOVED}"), "set"));
     }
@@ -69,10 +78,6 @@ pub fn claude(m: &Map<String, Value>, plain: bool) -> Switches {
                 },
             ));
         }
-    }
-    // Only matters when the file would have settled something.
-    if !plain && !out.is_empty() {
-        out.push((FORMAT.to_string(), "not_plain_json"));
     }
     out
 }
@@ -112,7 +117,7 @@ pub fn vs_code(m: &Map<String, Value>) -> Switches {
 /// Settings files that can hold these settings. The first one that sets a key wins.
 fn files(f: Family) -> &'static [&'static str] {
     match f {
-        Family::ClaudeCode => &["claude_code.managed_settings", "claude_code.workspace_local_settings", "claude_code.workspace_settings", "claude_code.settings"],
+        Family::ClaudeCode => &[MANAGED_DROPINS, MANAGED_SETTINGS, "claude_code.workspace_local_settings", "claude_code.workspace_settings", "claude_code.settings"],
         Family::Codex => &["codex.workspace_config", "codex.config"],
         Family::GeminiCli => &["gemini_cli.workspace_settings", "gemini_cli.settings"],
         Family::VsCode => &[VS_CODE_SETTINGS],
