@@ -15,7 +15,14 @@ Reach reads the settings of Claude Code, Codex, Cursor, VS Code, Gemini CLI, Cla
 
 ## Get it
 
-**Mac with Apple silicon:** download the zip from [Releases](https://github.com/ChaosChain/reach/releases/latest), unzip it, and run it from Terminal. It’s signed and notarized, and each release lists a SHA-256 checksum.
+**Mac with Apple silicon**, using [Homebrew](https://brew.sh):
+
+```sh
+brew install chaoschain/reach/worldline-reach
+reach
+```
+
+**Without Homebrew:** download the zip from [Releases](https://github.com/ChaosChain/reach/releases/latest), unzip it, and run it from Terminal. It’s the same program, signed and notarized, and each release lists a SHA-256 checksum.
 
 ```sh
 cd ~/Downloads/reach-0.2.0-macos-arm64
