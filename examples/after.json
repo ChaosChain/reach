@@ -1,8 +1,8 @@
 {
   "header": {
     "schema": "worldline.reach.scan.v2",
-    "scanner_version": "0.2.0",
-    "ruleset_version": "3",
+    "scanner_version": "0.3.0",
+    "ruleset_version": "4",
     "identity_version": "1",
     "observed_at": "2026-12-27T18:42:21Z",
     "platform": "macos",

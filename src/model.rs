@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 pub const SCAN_SCHEMA: &str = "worldline.reach.scan.v2";
-pub const RULESET: &str = "3";
+pub const RULESET: &str = "4";
 pub const IDENTITY: &str = "1";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 

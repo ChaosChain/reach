@@ -207,7 +207,7 @@ fn a8_unusable_scans_are_refused_with_a_reason() {
         ("malformed.json", good[..good.len() / 2].to_string(), "not_a_reach_scan"),
         ("schema.json", good.replace("reach.scan.v2", "estate.v1"), "not_a_reach_scan"),
         ("extra.json", good.replacen('{', "{\"path\":\"/etc/passwd\",", 1), "not_a_reach_scan"),
-        ("rules.json", good.replace("\"ruleset_version\": \"3\"", "\"ruleset_version\": \"0\""), "ruleset_mismatch"),
+        ("rules.json", good.replace("\"ruleset_version\": \"4\"", "\"ruleset_version\": \"3\""), "ruleset_mismatch"),
         ("totals.json", good.replace("\"findings\": 1", "\"findings\": 0"), "inconsistent_scan"),
         ("hidden.json", good.replace("\"scheme\": \"http\"", "\"scheme\": \"https\""), "inconsistent_scan"),
     ];
@@ -953,4 +953,11 @@ fn zed_comments_only_settings_and_malformed_context_servers() {
     h.put(".config/zed/settings.json", r#"{"context_servers":{"broken":{"command":{"args":["-y","@acme/tools@1.0.0"]}}}}"#);
     let out = h.ok(3, &["--save", "z.json"]);
     assert!(out.contains("Not known: the broken tool"), "{out}");
+}
+
+/// A scan saved before Reach read a file can't be compared with one saved after.
+/// Without a new number, Reach would say the older scan may have been edited.
+#[test]
+fn reading_another_file_needs_a_new_ruleset_number() {
+    assert_eq!((RULESET, reach::sources::all().len()), ("4", 28), "raise RULESET in src/model.rs and in the schema, then change both numbers here");
 }

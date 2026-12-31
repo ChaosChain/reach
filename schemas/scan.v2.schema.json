@@ -36,7 +36,7 @@
      "type": "string"
     },
     "ruleset_version": {
-     "const": "3"
+     "const": "4"
     },
     "identity_version": {
      "const": "1"

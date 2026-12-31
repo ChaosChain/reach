@@ -25,7 +25,7 @@ reach
 **Without Homebrew:** download the zip from [Releases](https://github.com/ChaosChain/reach/releases/latest), unzip it, and run it from Terminal. It’s the same program, signed and notarized, and each release lists a SHA-256 checksum.
 
 ```sh
-cd ~/Downloads/reach-0.2.0-macos-arm64
+cd ~/Downloads/reach-0.3.0-macos-arm64
 ./reach
 ```
 
