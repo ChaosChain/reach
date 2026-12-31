@@ -87,6 +87,15 @@ impl Rows {
         self.coverage.push(Coverage { confidence: Confidence::Measured, source: source.into(), family, scope, location, status, reason });
     }
 
+    /// The one way to add an entry, so `reach check` can compare all of them.
+    fn server(&mut self, family: Family, source: &str, scope: Scope, label: &str, i: usize, v: &Value) {
+        let row = servers::read(family, source, scope, label, i, v);
+        if let Some(raw) = &mut self.raw {
+            raw.entries.insert(row.id.clone(), v.clone());
+        }
+        self.servers.push(row);
+    }
+
     /// `Err` when the section exists but isn't a table of servers.
     fn servers(&mut self, family: Family, source: &str, scope: Scope, section: Option<&Value>) -> Result<(), Reason> {
         let table = match section {
@@ -104,11 +113,7 @@ impl Rows {
             }
         }
         for (i, (label, v)) in table.iter().enumerate() {
-            let row = servers::read(family, source, scope, label, i, v);
-            if let Some(raw) = &mut self.raw {
-                raw.entries.insert(row.id.clone(), v.clone());
-            }
-            self.servers.push(row);
+            self.server(family, source, scope, label, i, v);
         }
         Ok(())
     }

@@ -89,6 +89,26 @@ fn an_entry_that_changed_in_any_way_is_checked_again() {
     }
 }
 
+/// A new kind of settings file doesn't compile here until it has an example.
+#[test]
+fn an_old_problem_stays_old_in_every_file() {
+    use reach::sources::{all, Shape};
+    for s in all().iter().filter(|s| s.scope == reach::model::Scope::Workspace) {
+        let text = match s.shape {
+            Shape::McpServers | Shape::GeminiSettings => servers(LOOSE),
+            Shape::VsCode => format!("{{\"servers\":{{{LOOSE}}}}}"),
+            Shape::ClaudeSettings => r#"{"permissions":{"allow":["Bash"]}}"#.into(),
+            Shape::CodexToml => "[mcp_servers.issues]\ncommand = \"npx\"\nargs = [\"@acme/issues\"]\n".into(),
+            Shape::ClaudeState | Shape::VsCodeSettings => continue,
+        };
+        let file = s.rel.to_str().unwrap();
+        let (_h, c) = two(&[], &[(file, &text)]);
+        assert_eq!(c.exit(), 4, "{file}");
+        let (_h, c) = two(&[(file, &text)], &[(file, &text)]);
+        assert_eq!((c.exit(), c.already_there), (0, 1), "{file}");
+    }
+}
+
 #[test]
 fn an_unread_file_is_old_only_if_it_is_the_same_file() {
     let twice = |last: &str| format!(r#"{{"mcpServers":{{"a":{{"command":"npx","args":["a@1.0.0"]}},"a":{{"command":"npx","args":["{last}"]}}}}}}"#);
