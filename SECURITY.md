@@ -9,6 +9,8 @@ These count as security problems in Reach:
 - a network connection, or a program started by Reach
 - a key file opened, or a file read that isn’t in [the list](docs/what-reach-reads.md)
 - an existing file replaced or followed through a link
+- a name in a settings file that adds a link, a command or a second message to a pull request check
+- the GitHub Action running a download that doesn’t match its SHA-256
 - a report page that runs code or loads something from elsewhere
 
 Use made-up secrets in your example. Don’t send us a real scan.

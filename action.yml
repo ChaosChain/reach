@@ -1,0 +1,30 @@
+name: Worldline Reach
+description: Checks what a pull request adds to your AI agents’ settings, such as a tool with no fixed version or a secret in the file.
+author: ChaosChain
+branding:
+  icon: eye
+  color: black
+inputs:
+  path:
+    description: The folder that holds the agent settings, from the top of the repository.
+    default: "."
+  fail:
+    description: Whether a finding fails the check. Use false to only report.
+    default: "true"
+  program:
+    description: A reach program to use instead of downloading one.
+    default: ""
+  token:
+    description: Used only to read the older version of the settings files from this repository.
+    default: ${{ github.token }}
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: bash "$GITHUB_ACTION_PATH/action/run.sh"
+      env:
+        REACH_PATH: ${{ inputs.path }}
+        REACH_FAIL: ${{ inputs.fail }}
+        REACH_PROGRAM: ${{ inputs.program }}
+        REACH_TOKEN: ${{ inputs.token }}
+        REACH_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}

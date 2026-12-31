@@ -58,11 +58,45 @@ Review first
   reach explain G-60d5a95a
 ```
 
+## Check every pull request
+
+Settings for AI agents get committed too, in files such as `.mcp.json`. Add this file to your repository, and Reach checks each change to them before it’s merged:
+
+```yaml
+# .github/workflows/reach.yml
+name: Reach
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  reach:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ChaosChain/reach@v0.3.0
+```
+
+It fails when a change adds or edits something Reach flags, such as a tool with no exact version or a secret in the file. The message appears on the file, with what to change. Entries the change doesn’t touch are counted and don’t fail the check. It also fails when the change adds something Reach can’t check, such as a link in place of a settings file.
+
+| Option | Default | What it does |
+|---|---|---|
+| `path` | `.` | The folder that holds the agent settings |
+| `fail` | `true` | Use `false` to report without failing |
+
+- **It needs read access only**, so it also works for pull requests from forks.
+- **Reach still has no network code.** The action downloads Reach from this repository’s releases, checks its SHA-256, and reads the older version of the settings files with Git. Nothing is sent to us.
+- **Check out the whole repository at the top of the workspace**, as above. If you check out another commit, the change is compared with the tip of the target branch.
+- **It checks one folder.** Settings in another, such as `packages/app/.mcp.json`, need their own step with `path: packages/app`.
+- **A pull request can edit its own workflow.** To rely on the check, make it required, and ask for a review of changes to `.github/workflows`.
+
+Before you push, run the same check yourself with `reach check`.
+
 ## Use it
 
 ```sh
 reach                                                   # scan your own settings
 reach --workspace .                                     # include this folder’s agent settings
+reach check                                             # only the settings kept in this project
 reach explain G-60d5a95a                                # one finding: why, and what to change
 reach --save before.json                                # save a private scan before you edit
 reach diff --base before.json                           # what changed since
@@ -80,6 +114,7 @@ Reach never edits your settings. It never replaces a file, and new files can be 
 | 1 | Failed, or the finding isn’t in this scan |
 | 2 | Wrong use, or a file Reach can’t use |
 | 3 | Done in part: something couldn’t be read or compared |
+| 4 | `reach check` found something, or found something new with `--base` |
 
 ## What it checks
 

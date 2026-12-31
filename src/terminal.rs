@@ -1,4 +1,5 @@
 //! What the commands print.
+use crate::check::{self, Check};
 use crate::compare::Comparison;
 use crate::model::*;
 use crate::rules::{reading_order, Item};
@@ -79,6 +80,30 @@ fn unread(o: &mut String, s: &Snapshot, st: &Style) {
     if s.derived.gaps.len() > 5 {
         o.push_str(&format!("  And {} more like these.\n", s.derived.gaps.len() - 5));
     }
+}
+
+pub fn check(c: &Check, st: &Style) -> String {
+    let mut o = String::new();
+    header(&mut o, st, "Project check");
+    o.push_str(&st.wrap(&check::verdict(c), 0));
+    for p in &c.problems {
+        let at = p.line.map(|n| format!(":{n}")).unwrap_or_default();
+        o.push_str(&format!("\n{}", st.strong(&st.wrap(&p.title, 2))));
+        o.push_str(&st.wrap(&format!("{} · {}{at}", p.agent, plain_path(&p.file)), 2));
+        o.push('\n');
+        o.push_str(&st.wrap(&p.matters, 2));
+        o.push_str(&st.wrap(&p.change, 2));
+    }
+    if !c.unfinished.is_empty() {
+        o.push('\n');
+    }
+    for u in &c.unfinished {
+        o.push_str(&st.wrap(&format!("Not checked: {}, {}. {}.", plain_path(&u.file), u.what, words::capital(&u.why)), 2));
+    }
+    if let Some(e) = check::earlier(c) {
+        o.push_str(&format!("\n{}", st.wrap(&e, 0)));
+    }
+    o
 }
 
 /// `again` is the `--workspace` part to repeat in suggested commands.
