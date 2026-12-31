@@ -13,6 +13,7 @@ pub enum Shape {
     ClaudeState,
     ClaudeSettings,
     CodexToml,
+    Opencode,
 }
 
 pub struct Source {
@@ -60,6 +61,12 @@ pub fn all() -> Vec<Source> {
         s("claude_desktop.config", ClaudeDesktop, User, McpServers, apps("Claude/claude_desktop_config.json")),
         s("cline.mcp", Cline, User, McpServers, apps("Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json")),
         s("windsurf.mcp", Windsurf, User, McpServers, home(".codeium/windsurf/mcp_config.json")),
+        s("opencode.config", Family::Opencode, User, Shape::Opencode, home(".config/opencode/opencode.json")),
+        s("opencode.config_jsonc", Family::Opencode, User, Shape::Opencode, home(".config/opencode/opencode.jsonc")),
+        s("opencode.workspace_config", Family::Opencode, Workspace, Shape::Opencode, home("opencode.json")),
+        s("opencode.workspace_config_jsonc", Family::Opencode, Workspace, Shape::Opencode, home("opencode.jsonc")),
+        s("opencode.workspace_dir_config", Family::Opencode, Workspace, Shape::Opencode, home(".opencode/opencode.json")),
+        s("opencode.workspace_dir_config_jsonc", Family::Opencode, Workspace, Shape::Opencode, home(".opencode/opencode.jsonc")),
     ]
 }
 

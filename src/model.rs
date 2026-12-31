@@ -18,7 +18,7 @@ macro_rules! closed {
     };
 }
 
-closed!(Family { ClaudeCode, Codex, Cursor, VsCode, GeminiCli, ClaudeDesktop, Cline, Windsurf });
+closed!(Family { ClaudeCode, Codex, Cursor, VsCode, GeminiCli, ClaudeDesktop, Cline, Windsurf, Opencode });
 closed!(Scope { User, Managed, Workspace });
 closed!(Status { Checked, Absent, OutOfScope, Unavailable });
 closed!(Reason {
