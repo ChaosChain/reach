@@ -25,6 +25,8 @@ while [[ $path == */./* ]]; do path=${path//\/.\//\/}; done
 path=${path#/}
 path=${path%/}
 [[ -n $path ]] || path=.
+# These two stand for something else in the lists below.
+[[ $path != *[$'\001\002']* ]] || quit "“path” has a control character that Reach can’t handle. Rename that folder."
 
 work=$(mktemp -d "${RUNNER_TEMP:-/tmp}/reach.XXXXXX")
 trap 'rm -rf "$work"' EXIT
@@ -69,15 +71,18 @@ unset REACH_TOKEN
 git() { HOME=$work/home GIT_TERMINAL_PROMPT=0 command git "$@"; }
 
 # The lists below have one name on each line, so a line break inside a name is
-# kept as this mark.
+# kept as this mark. The mark itself becomes another one, which no name Reach
+# looks for has, so two different names never look the same.
 mark=$'\001' break=$'\n'
-listed() { LC_ALL=C tr '\n\000' '\001\n'; }
+listed() { LC_ALL=C tr '\n\000\001' '\001\n\002'; }
 
 # Every settings file Reach reads in a project, from Reach's own list.
 "$reach" scope --json | sed -n 's|^ *"location": "<workspace>/\([^ ,]*\)",*$|\1|p' | while IFS= read -r file; do
   if [[ $path == . ]]; then printf '%s\n' "$file"; else printf '%s\n' "${path//$break/$mark}/$file"; fi
 done >"$work/wanted"
 [[ -s $work/wanted ]] || quit "Reach didn’t list the files it reads."
+# And the folders on the way to them.
+LC_ALL=C awk '{ print; n = split($0, p, "/"); at = ""; for (i = 1; i < n; i++) { at = at p[i]; if (!(at in seen)) print at; seen[at]; at = at "/" } }' "$work/wanted" >"$work/known"
 
 # Those files in one commit, in any mix of capitals, and any link or submodule
 # on the way to them. One line each: mode, type, object, tab, path.
@@ -151,16 +156,19 @@ fi
 # On a Mac those names are the real settings files; on Linux nothing opens them.
 apart=0
 : >"$work/apart"
+cut -f 2- "$work/now" >"$work/names"
 while IFS= read -r line; do
   entry=${line%%$'\t'*} name=${line#*$'\t'}
   if [[ $entry == 160000* ]]; then
     why="It’s a submodule, and Reach reads only this repository."
-  elif grep -qxF -- "$name" "$work/wanted" || [[ $entry == 120000* ]]; then
-    continue
-  elif exact=$(grep -ixF -- "$name" "$work/wanted" | head -1) && [[ -e ${exact//$mark/$break} ]]; then
+  elif grep -qxF -- "$name" "$work/known"; then
     continue
   else
-    why="Its name differs from $exact only in capitals. On a Mac, agents read it."
+    exact=$(grep -m 1 -ixF -- "$name" "$work/known")
+    # On a disk that ignores capitals, Reach reads it by the usual name. If the
+    # commit has a file by that name too, only one of them is on the disk.
+    if [[ ${name//$mark/$break} -ef ${exact//$mark/$break} ]] && ! grep -qxF -- "$exact" "$work/names"; then continue; fi
+    why="Its name differs from $exact only in capitals. On a Mac, agents may read it."
   fi
   level=warning
   if [[ -z $older ]] || ! grep -qxF -- "$line" "$work/then"; then level=error apart=1; fi
@@ -171,13 +179,13 @@ while IFS= read -r line; do
 done <"$work/now"
 
 code=0
-"$reach" check --workspace "$path" ${compare[@]+"${compare[@]}"} --markdown >"$work/summary.md" || code=$?
+"$reach" check --workspace="$path" ${compare[@]+"${compare[@]}"} --markdown >"$work/summary.md" || code=$?
 [[ $code == 0 || $code == 3 || $code == 4 ]] || quit "Reach couldn’t check this folder. See the lines above."
 if [[ -s $work/apart ]]; then
   printf '\nSome files couldn’t be checked at all. The messages on this run name them.\n' >>"$work/summary.md"
 fi
 [[ -z ${GITHUB_STEP_SUMMARY:-} ]] || cat "$work/summary.md" >>"$GITHUB_STEP_SUMMARY"
-"$reach" check --workspace "$path" ${compare[@]+"${compare[@]}"} --github >"$work/messages" || true
+"$reach" check --workspace="$path" ${compare[@]+"${compare[@]}"} --github >"$work/messages" || true
 cat "$work/apart" "$work/messages" >"$work/all"
 if [[ ${REACH_FAIL:-true} == false ]]; then
   sed 's/^::error /::warning /' "$work/all"

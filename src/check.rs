@@ -3,7 +3,7 @@
 use crate::model::*;
 use crate::read::Reader;
 use crate::rules::{reading_order, Item};
-use crate::scan::{every_command, kept, scan_with_raw, Options, Raw};
+use crate::scan::{kept, scan_with_raw, Options, Raw};
 use crate::words::{self, count, plain_path};
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -166,7 +166,7 @@ impl<'a> Version<'a> {
     fn why_again(&self, was: &Version, f: &Finding) -> Option<&'static str> {
         was.snap.finding(&f.id)?;
         self.snap.setting(&f.subject)?;
-        Some(if f.rule == Rule::ClaudeShell { "This change removes or loosens a rule that limited it." } else { "This change puts this setting in use." })
+        Some(if f.rule == Rule::ClaudeShell { "This change removes or edits a rule that limited it, and no other rule clearly covers the same things." } else { "This change puts this setting in use." })
     }
 
     /// An unread file is the same one only if its bytes are, or if it is the
@@ -193,21 +193,51 @@ impl<'a> Version<'a> {
 /// Claude Code's settings in a project. The first one that sets something wins.
 const CLAUDE: [&str; 2] = ["claude_code.workspace_local_settings", "claude_code.workspace_settings"];
 
-/// Whether one permission rule surely covers everything another does. When it
-/// isn't clear, the answer is no.
+/// Whether `text` matches a pattern in which `*` stands for anything. `text` can
+/// be a pattern too: then everything it matches, the first one matches as well.
+fn matches_all(pattern: &str, text: &str) -> bool {
+    let Some((start, more)) = pattern.split_once('*') else { return pattern == text };
+    let (middle, end) = more.rsplit_once('*').unwrap_or(("", more));
+    let Some(mut left) = text.strip_prefix(start).and_then(|t| t.strip_suffix(end)) else { return false };
+    middle.split('*').all(|part| left.find(part).map(|at| left = &left[at + part.len()..]).is_some())
+}
+
+/// Whether one deny or ask rule surely covers everything another does. When it
+/// isn't clear, the answer is no. Follows code.claude.com/docs/en/permissions.
 fn covers(new: &str, old: &str) -> bool {
-    let parts = |r: &str| match r.split_once('(') {
-        Some((tool, rest)) => (tool.to_string(), Some(rest.strip_suffix(')').unwrap_or(rest).to_string())),
-        None => (r.to_string(), None),
-    };
-    let ((tool, new_text), (old_tool, old_text)) = (parts(new), parts(old));
-    if new == old || (tool == old_tool && (new_text.is_none() || every_command(new))) {
+    if new == old {
         return true;
     }
-    let (Some(new), Some(old), true) = (new_text, old_text, tool == "Bash" && old_tool == "Bash") else { return false };
+    let (old_tool, old_text) = match old.split_once('(') {
+        Some((tool, rest)) => (tool, Some(rest.strip_suffix(')').unwrap_or(rest))),
+        None => (old, None),
+    };
+    let (tool, text) = match new.split_once('(') {
+        // Without its closing bracket, there's no telling what a rule does.
+        Some((tool, rest)) => match rest.strip_suffix(')') {
+            Some(text) => (tool, Some(text)),
+            None => return false,
+        },
+        None => (new, None),
+    };
+    if text.is_none() || new == "Bash(*)" {
+        // A path in a Read or Edit rule is kept from other tools too, so the
+        // name of that one tool covers less.
+        if old_text.is_some() && matches!(old_tool, "Read" | "Edit") {
+            return tool == "*";
+        }
+        // `mcp__github` is every tool of that server.
+        let whole = |t: &str| if t.strip_prefix("mcp__").is_some_and(|s| !s.contains("__") && !s.contains('*')) { format!("{t}__*") } else { t.to_string() };
+        return matches_all(&whole(tool), &whole(old_tool));
+    }
+    let (Some(new), Some(old), true) = (text, old_text, tool == "Bash" && old_tool == "Bash") else { return false };
+    // Claude Code ignores `Bash(command:…)`.
+    if new.trim_start().strip_prefix("command").is_some_and(|r| r.trim_start().starts_with(':')) {
+        return false;
+    }
     // `git:*` is another way to write `git *`. Both also match `git` alone.
     let spaced = |t: &str| t.strip_suffix(":*").map_or(t.to_string(), |t| format!("{t} *"));
-    let (new, old) = (spaced(&new), spaced(&old));
+    let (new, old) = (spaced(new), spaced(old));
     let Some(start) = new.strip_suffix('*').filter(|s| !s.contains('*')) else { return false };
     old.split('*').next().is_some_and(|o| o.starts_with(start)) || start.strip_suffix(' ') == Some(&old)
 }

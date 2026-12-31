@@ -156,7 +156,32 @@ fn a_weaker_rule_is_new_and_a_stronger_one_is_not() {
         (r#","deny":["Bash(git push:*)"]"#, r#","deny":["Bash(git:*)"]"#, 0),
         (r#","deny":["Bash(git push *)"]"#, r#","deny":["Bash"]"#, 0),
         (r#","deny":["Bash(git push)"]"#, r#","deny":["Bash(git push *)"]"#, 0),
-        (r#","deny":["Read(./.env)"]"#, r#","deny":["Read"]"#, 0),
+        (r#","deny":["Bash(git push *)"]"#, r#","deny":["Bash(*)"]"#, 0),
+        (r#","deny":["Read(./.env)"]"#, r#","deny":["Read","Read(./.env)"]"#, 0),
+        // Names with wildcards, and whole MCP servers.
+        (r#","deny":["Bash(git push *)"]"#, r#","deny":["*"]"#, 0),
+        (r#","ask":["Bash(git push *)"]"#, r#","ask":["*"]"#, 0),
+        (r#","deny":["Bash(git push *)"]"#, r#","deny":["Ba*"]"#, 0),
+        (r#","deny":["Read(./.env)","mcp__a__b"]"#, r#","deny":["*"]"#, 0),
+        (r#","deny":["mcp__a__b"]"#, r#","deny":["mcp__a"]"#, 0),
+        (r#","deny":["mcp__a"]"#, r#","deny":["mcp__a__*"]"#, 0),
+        (r#","deny":["mcp__a__read_*"]"#, r#","deny":["mcp__*__read_*"]"#, 0),
+        // Written wrong before, and put right.
+        (r#","deny":["Bash(git push *"]"#, r#","deny":["Bash(git push *)"]"#, 0),
+        // Written wrong now, or in a way Claude Code ignores.
+        (r#","deny":["Bash(git push *)"]"#, r#","deny":["Bash(git *"]"#, 4),
+        (r#","ask":["Bash(git push *)"]"#, r#","ask":["Bash(git *"]"#, 4),
+        (r#","deny":["Bash(git push *)"]"#, r#","deny":["Bash(*"]"#, 4),
+        (r#","deny":["Bash(git push *)"]"#, r#","deny":["Bash)"]"#, 4),
+        (r#","deny":["Bash(git push *)"]"#, r#","deny":["bash"]"#, 4),
+        (r#","deny":["Bash(command:rm x)"]"#, r#","deny":["Bash(command:*)"]"#, 4),
+        // A name that covers less than it seems to.
+        (r#","deny":["Read(./.env)"]"#, r#","deny":["Read"]"#, 4),
+        (r#","deny":["Bash(git push *)"]"#, r#","deny":["mcp__*"]"#, 4),
+        (r#","deny":["mcp__*__read"]"#, r#","deny":["mcp__a__*"]"#, 4),
+        (r#","deny":["mcp__ab"]"#, r#","deny":["mcp__a"]"#, 4),
+        (r#","deny":["mcp__a"]"#, r#","deny":["mcp__a__b"]"#, 4),
+        (r#","deny":["*"]"#, r#","deny":["Bash"]"#, 4),
         (r#","deny":["Bash(git *)"]"#, r#","deny":["Bash(git push *)"]"#, 4),
         (r#","deny":["Bash"]"#, r#","deny":["Bash(git *)"]"#, 4),
         // Looks alike, but covers something else.
@@ -168,7 +193,7 @@ fn a_weaker_rule_is_new_and_a_stronger_one_is_not() {
     ] {
         let (_h, c) = two(&[(file, &claude(before))], &[(file, &claude(after))]);
         assert_eq!(c.exit(), exit, "{before} to {after}");
-        assert_eq!(github(&c).contains("removes or loosens"), exit == 4, "{}", github(&c));
+        assert_eq!(github(&c).contains("removes or edits a rule"), exit == 4, "{}", github(&c));
     }
     // A second settings file wins over the first. Without it, the first applies.
     let bypass = r#"{"permissions":{"defaultMode":"bypassPermissions"}}"#;

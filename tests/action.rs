@@ -108,7 +108,7 @@ fn a_new_problem_fails_the_pull_request_and_an_old_one_does_not() {
 
 #[test]
 fn a_folder_with_any_name_is_compared() {
-    for folder in ["packages/my\"app", "a\\b", "tab\there", "new\nline", "packages/é app", "end\t"] {
+    for folder in ["packages/my\"app", "a\\b", "tab\there", "new\nline", "packages/é app", "end\t", "--help", "-x", "a=b", "./--base"] {
         let r = Repo::new();
         let file = format!("{folder}/.mcp.json");
         let base = r.commit(&file, &servers(LOOSE));
@@ -121,6 +121,22 @@ fn a_folder_with_any_name_is_compared() {
         r.commit(&file, &servers(&LOOSE.replace("@acme", "@other")));
         let ran = r.pull_request(&base, &[("REACH_PATH", folder)]);
         assert_eq!(ran.code, Some(1), "{folder:?} {}", ran.out);
+    }
+}
+
+#[test]
+fn two_folder_names_are_never_taken_for_one() {
+    let r = Repo::new();
+    r.h.put("server/acme/project/a\nb/README.md", "");
+    let base = r.commit("a\u{1}b/.mcp.json", &servers(LOOSE));
+    r.git(&["checkout", "-q", "-b", "change"]);
+    r.commit("a\nb/.mcp.json", &servers(LOOSE));
+    let ran = r.pull_request(&base, &[("REACH_PATH", "a\nb")]);
+    assert_eq!(ran.code, Some(1), "{}", ran.out);
+    assert!(ran.out.contains("::error file=a%0Ab/.mcp.json"), "{}", ran.out);
+    for path in ["a\u{1}b", "a\u{2}b"] {
+        let ran = r.pull_request(&base, &[("REACH_PATH", path)]);
+        assert!(ran.code == Some(1) && ran.out.contains("control character"), "{path:?} {}", ran.out);
     }
 }
 
@@ -232,6 +248,31 @@ fn a_name_in_other_capitals_is_checked_or_named() {
     // A disk that ignores capitals opens it. Any other can't, and says so.
     let read = r.dir().join(".cursor/mcp.json").exists();
     assert_eq!(ran.out.contains("only in capitals"), !read, "{}", ran.out);
+
+    // Both names are in the commit. Written to Git directly, since a disk that
+    // ignores capitals can't hold the two.
+    for (other, settings) in [(".MCP.json", ".mcp.json"), (".Cursor/mcp.json", ".cursor/mcp.json")] {
+        let r = Repo::new();
+        let base = r.commit(settings, &servers(PINNED));
+        r.git(&["checkout", "-q", "-b", "change"]);
+        r.h.put("server/loose.json", &servers(LOOSE));
+        let blob = r.git(&["hash-object", "-w", "../../loose.json"]);
+        r.git(&["-c", "core.ignoreCase=false", "update-index", "--add", "--cacheinfo", &format!("100644,{blob},{other}")]);
+        r.git(&["commit", "-q", "-m", "x"]);
+        r.git(&["reset", "-q", "--hard"]);
+        let ran = r.action(&base, &[]);
+        assert_eq!(ran.code, Some(1), "{other}: {}", ran.out);
+        assert!(ran.out.contains(&format!("::error file={other},")) && ran.out.contains("only in capitals"), "{other}: {}", ran.out);
+        assert!(ran.summary.contains("couldn’t be checked at all"));
+    }
+    // A link in other capitals.
+    let r = Repo::new();
+    let base = r.commit("real.json", &servers(LOOSE));
+    r.git(&["checkout", "-q", "-b", "change"]);
+    std::os::unix::fs::symlink("real.json", r.dir().join(".MCP.json")).unwrap();
+    r.saved();
+    let ran = r.pull_request(&base, &[]);
+    assert_eq!(ran.code, Some(1), "{}", ran.out);
 }
 
 #[test]

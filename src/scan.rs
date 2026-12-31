@@ -215,7 +215,7 @@ fn known<'a>(v: &Value, set: &[&'a str]) -> &'a str {
 }
 
 /// `Bash`, `Bash(*)` and the like: no limit on the command.
-pub(crate) fn every_command(rule: &str) -> bool {
+fn every_command(rule: &str) -> bool {
     let rule = rule.trim();
     rule == "Bash" || rule.strip_prefix("Bash(").and_then(|r| r.strip_suffix(')')).is_some_and(|r| matches!(r.trim(), "" | "*" | ":*" | "*:*" | "**"))
 }
