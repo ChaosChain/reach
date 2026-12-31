@@ -6,7 +6,7 @@
 
 ![Reach finds three problems, the settings are edited, and the next scan says: Three findings cleared. None remain.](assets/demo.gif)
 
-Reach reads the settings of Claude Code, Codex, Cursor, VS Code, Gemini CLI, Claude Desktop, Cline and Windsurf. It tells you what to look at first. Make the change, scan again, and see what cleared.
+Reach reads the settings of Claude Code, Codex, Cursor, VS Code, Gemini CLI, Claude Desktop, Cline, Windsurf and OpenCode. It tells you what to look at first. Make the change, scan again, and see what cleared.
 
 - **It never starts your tools.** Some scanners launch each tool and connect to it. Reach only reads the settings files.
 - **Nothing leaves your computer.** There is no network code, no account and no tracking.
@@ -83,7 +83,7 @@ Reach never edits your settings. It never replaces a file, and new files can be 
 
 ## What it checks
 
-Claude Code, Codex, Cursor, VS Code, Gemini CLI, Claude Desktop, Cline and Windsurf. [Every file it looks at](docs/what-reach-reads.md).
+Claude Code, Codex, Cursor, VS Code, Gemini CLI, Claude Desktop, Cline, Windsurf and OpenCode. [Every file it looks at](docs/what-reach-reads.md).
 
 | Rule | What it means |
 |---|---|
@@ -111,7 +111,7 @@ Coding agents can send usage data and error reports to the company that makes th
 | Gemini CLI | Usage data | `privacy.usageStatisticsEnabled` |
 | VS Code | Usage data, crash and error reports | `telemetry.telemetryLevel` |
 
-These aren’t findings, and they don’t change the counts. Reach reads the settings files. It doesn’t watch your network, so it can’t see what is really sent, or anything an agent sends without a setting for it. Feedback, surveys and other requests have their own settings, which Reach doesn’t check. Your prompts, and what an agent reads to answer them, still go to the company that runs its model. Cursor, Claude Desktop, Cline and Windsurf aren’t covered yet.
+These aren’t findings, and they don’t change the counts. Reach reads the settings files. It doesn’t watch your network, so it can’t see what is really sent, or anything an agent sends without a setting for it. Feedback, surveys and other requests have their own settings, which Reach doesn’t check. Your prompts, and what an agent reads to answer them, still go to the company that runs its model. Cursor, Claude Desktop, Cline, Windsurf and OpenCode aren’t covered yet.
 
 ## What it can’t tell you
 

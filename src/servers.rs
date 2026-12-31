@@ -657,6 +657,10 @@ pub fn read(family: Family, source: &str, scope: Scope, raw_label: &str, ordinal
     match m.get("command") {
         None | Some(Value::Null) => {}
         Some(Value::String(c)) => line.push(c.clone()),
+        Some(Value::Array(a)) => {
+            understood = false;
+            line.extend(a.iter().filter_map(Value::as_str).map(String::from));
+        }
         Some(_) => understood = false,
     }
     match m.get("args") {
@@ -674,7 +678,7 @@ pub fn read(family: Family, source: &str, scope: Scope, raw_label: &str, ordinal
     let whole = line.len() == 1 && line[0].contains(' ') && !line[0].starts_with('/');
 
     let mut found = Secrets::default();
-    for v in ["env", "headers", "http_headers"].iter().filter_map(|k| m.get(*k)).filter(|v| !v.is_null() && !v.is_object()) {
+    for v in ["env", "environment", "headers", "http_headers"].iter().filter_map(|k| m.get(*k)).filter(|v| !v.is_null() && !v.is_object()) {
         found.unclear = true;
         let words = |s: &str| s.split_whitespace().map(String::from).collect::<Vec<_>>();
         match v {

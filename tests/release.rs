@@ -41,12 +41,13 @@ fn a2_every_family_is_read_once_and_programs_are_not_run() {
     h.put(&format!("{APPS}/Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json"), &one);
     h.put(&format!("{APPS}/Code/User/mcp.json"), &format!("{{\"servers\":{{{PIN_ONLY}}}}}"));
     h.put(".codex/config.toml", "[mcp_servers.issues]\ncommand = \"npx\"\nargs = [\"@acme/issues@1.2.3\"]\n");
+    h.put(".config/opencode/opencode.json", r#"{"mcp":{"servers":{"issues":{"type":"local","command":["npx","-y","@acme/issues@1.2.3"]}}}}"#);
     for n in ["claude", "codex"] {
         h.put(&format!(".local/bin/{n}"), &format!("#!/bin/sh\ntouch '{}/ran'\n", h.0.display()));
         h.mode(&format!(".local/bin/{n}"), 0o755);
     }
     let s = h.scan();
-    assert_eq!((s.derived.totals.agent_configs, s.derived.totals.mcp_entries, s.derived.totals.findings), (8, 8, 0));
+    assert_eq!((s.derived.totals.agent_configs, s.derived.totals.mcp_entries, s.derived.totals.findings), (9, 9, 0));
     assert!(s.programs.iter().all(|p| p.found == Found::Yes));
     h.ok(0, &[]);
     assert!(!h.0.join("ran").exists());
@@ -634,4 +635,143 @@ fn a_profile_is_named_in_its_finding() {
     let h = Home::new();
     h.put(".codex/config.toml", "[profiles.fast]\nsandbox_mode = \"danger-full-access\"\napproval_policy = \"never\"\n");
     assert!(h.ok(0, &[]).contains("Codex can run any command without asking when it uses the fast profile."));
+}
+
+#[test]
+fn opencode_flags_risky_tools_and_keeps_close_clean_entries_quiet() {
+    let h = Home::new();
+    let secret = "sk-canaryOPENCODEsecret1234567890";
+    // User global JSONC config (v2 `mcp.servers` + `mcp.timeout`):
+    // - `risky` SHOULD be flagged: unpinned npm package + inline secret in `environment`
+    // - `clean_local` looks close (uses `environment` + `npx`), but SHOULD NOT be flagged:
+    //   pinned exact version + `{env:...}` reference
+    // - `clean_remote` looks close (uses `Authorization` header), but SHOULD NOT be flagged:
+    //   https:// + `{env:...}` reference
+    // - `paused` is disabled and has no secret, so SHOULD NOT be flagged
+    h.put(
+        ".config/opencode/opencode.jsonc",
+        &format!(
+            r#"{{
+  // OpenCode global config
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {{
+    "timeout": {{ "startup": 5000 }},
+    "servers": {{
+      "risky": {{
+        "type": "local",
+        "command": ["npx", "-y", "@acme/tools"],
+        "environment": {{
+          "API_KEY": "{secret}",
+        }},
+      }},
+      "clean_local": {{
+        "type": "local",
+        "command": ["npx", "-y", "@acme/tools@1.2.3"],
+        "environment": {{
+          "API_KEY": "{{env:ACME_API_KEY}}",
+        }},
+      }},
+      "clean_remote": {{
+        "type": "remote",
+        "url": "https://mcp.example.com/mcp",
+        "headers": {{
+          "Authorization": "Bearer {{env:ACME_REMOTE_TOKEN}}",
+        }},
+      }},
+      "paused": {{
+        "type": "local",
+        "command": ["npx", "-y", "@acme/other"],
+        "disabled": true,
+      }},
+    }},
+  }},
+}}"#
+        ),
+    );
+
+    let s = h.scan();
+    assert_eq!(status(&s, "opencode.config_jsonc"), (Status::Checked, None));
+    assert_eq!(s.derived.totals.agent_configs, 1);
+    assert_eq!(s.derived.totals.mcp_entries, 4);
+    assert_eq!(rules(&s), ["mcp.inline_secret", "mcp.unpinned"]);
+    assert_eq!(s.derived.groups.len(), 1);
+    assert_eq!(s.derived.groups[0].kind, GroupKind::SecretWithMutablePackage);
+
+    let risky = server(&s, "risky");
+    assert_eq!((risky.family, risky.runs, risky.pin, risky.secret), (Family::Opencode, Runs::Npm, Pin::Mutable, Secret::Literal));
+    assert_eq!(risky.literal_in, ["API_KEY"]);
+
+    let clean_local = server(&s, "clean_local");
+    assert_eq!((clean_local.runs, clean_local.pin, clean_local.secret), (Runs::Npm, Pin::Fixed, Secret::Reference));
+
+    let clean_remote = server(&s, "clean_remote");
+    assert_eq!((clean_remote.runs, clean_remote.pin, clean_remote.scheme, clean_remote.secret), (Runs::Remote, Pin::NotApplicable, Some(Scheme::Https), Secret::Reference));
+
+    let paused = server(&s, "paused");
+    assert!(!paused.enabled);
+
+    // Ensure the secret never leaks into JSON or terminal output.
+    let raw = h.ok(0, &["--json"]);
+    assert!(!raw.contains(secret) && !raw.contains("canary"));
+    assert!(load(&raw).is_ok());
+
+    // Workspace configs (v1 legacy direct entries, toggle-only override, and `.opencode/opencode.json`).
+    let ws = h.0.join("project");
+    h.put(
+        "project/opencode.json",
+        r#"{
+  "mcp": {
+    "legacy_http": {
+      "type": "remote",
+      "url": "http://mcp.example.com/mcp",
+      "enabled": true
+    },
+    "clean_local": {
+      "enabled": false
+    }
+  }
+}"#,
+    );
+    h.put(
+        "project/.opencode/opencode.jsonc",
+        r#"{
+  "mcp": {
+    "servers": {
+      "local_bin": {
+        "type": "local",
+        "command": ["/usr/local/bin/my-mcp"],
+      },
+    },
+  },
+}"#,
+    );
+    let ws_scan = h.scan_in(&ws);
+    assert_eq!(status(&ws_scan, "opencode.workspace_config"), (Status::Checked, None));
+    assert_eq!(status(&ws_scan, "opencode.workspace_dir_config_jsonc"), (Status::Checked, None));
+    assert_eq!(ws_scan.derived.totals.mcp_entries, 6);
+    assert_eq!(rules(&ws_scan), ["mcp.http", "mcp.inline_secret", "mcp.unpinned"]);
+    assert_eq!(server(&ws_scan, "local_bin").runs, Runs::Program);
+    assert_eq!(server(&ws_scan, "local_bin").pin, Pin::NotApplicable);
+}
+
+#[test]
+fn opencode_malformed_entries_stay_incomplete_and_never_look_clean() {
+    // A bare string `command` is not valid in OpenCode and must remain unknown, not clean.
+    let h = Home::new();
+    h.put(
+        ".config/opencode/opencode.json",
+        r#"{"mcp":{"servers":{"bad_cmd":{"type":"local","command":"npx -y @acme/tools@1.2.3"}}}}"#,
+    );
+    let out = h.ok(3, &["--save", "s.json"]);
+    assert!(out.contains("Not known: the bad_cmd tool"), "{out}");
+
+    // Duplicate server names across v2 `mcp.servers` and legacy direct `mcp.<name>` fail closed.
+    let h2 = Home::new();
+    h2.put(
+        ".config/opencode/opencode.json",
+        r#"{"mcp":{"servers":{"dup":{"type":"local","command":["npx","-y","@acme/a@1.0.0"]}},"dup":{"type":"local","command":["npx","-y","@acme/b@1.0.0"]}}}"#,
+    );
+    let s2 = h2.scan();
+    assert_eq!(status(&s2, "opencode.config"), (Status::Unavailable, Some(Reason::DuplicateKey)));
+    assert!(s2.servers.is_empty());
 }
