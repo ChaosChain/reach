@@ -16,6 +16,8 @@ Settings it reads
   Claude Desktop  ~/Library/Application Support/Claude/claude_desktop_config.json
   Cline           ~/Library/Application Support/Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json
   Windsurf        ~/.codeium/windsurf/mcp_config.json
+  OpenCode        ~/.config/opencode/opencode.json
+  OpenCode        ~/.config/opencode/opencode.jsonc
 
 Settings an administrator can add
   Claude Code     /Library/Application Support/ClaudeCode/managed-settings.json
@@ -30,6 +32,10 @@ Settings it reads only in a folder you name with --workspace
   Cursor          <workspace>/.cursor/mcp.json
   VS Code         <workspace>/.vscode/mcp.json
   Gemini CLI      <workspace>/.gemini/settings.json
+  OpenCode        <workspace>/opencode.json
+  OpenCode        <workspace>/opencode.jsonc
+  OpenCode        <workspace>/.opencode/opencode.json
+  OpenCode        <workspace>/.opencode/opencode.jsonc
   Claude Code     ~/.claude.json, the entry for that folder only
 
 Files it checks for but never opens

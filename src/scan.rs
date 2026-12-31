@@ -81,13 +81,58 @@ impl Rows {
         }
         // Validate the whole table before adding any entry, including project tables.
         for v in table.values() {
-            let flag = |key: &str| v.get(key).map(|v| v.as_bool().ok_or(Reason::UnexpectedShape)).transpose();
-            if matches!((flag("enabled")?, flag("disabled")?), (Some(a), Some(b)) if a == b) {
-                return Err(Reason::UnexpectedShape);
-            }
+            validate_server_flags(v)?;
         }
         for (i, (label, v)) in table.iter().enumerate() {
             self.servers.push(servers::read(family, source, scope, label, i, v));
+        }
+        Ok(())
+    }
+
+    /// OpenCode stores MCP servers under `mcp.servers` (v2) or directly under
+    /// `mcp` (v1), using `command: [...]` arrays and `environment` maps.
+    fn opencode_servers(&mut self, source: &str, scope: Scope, section: Option<&Value>) -> Result<(), Reason> {
+        let mcp = match section {
+            None => return Ok(()),
+            Some(v) => v.as_object().ok_or(Reason::UnexpectedShape)?,
+        };
+        let mut entries: Vec<(&str, Value)> = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+
+        if let Some(servers_val) = mcp.get("servers") {
+            let table = servers_val.as_object().ok_or(Reason::UnexpectedShape)?;
+            for (label, v) in table {
+                validate_server_flags(v)?;
+                seen.insert(label.as_str());
+                entries.push((label.as_str(), normalize_opencode_entry(v)));
+            }
+        }
+
+        for (label, v) in mcp {
+            if label == "servers" {
+                continue;
+            }
+            if label == "timeout"
+                && v.as_object().is_some_and(|o| !o.contains_key("type") && !o.contains_key("command") && !o.contains_key("url"))
+            {
+                continue;
+            }
+            validate_server_flags(v)?;
+            // Legacy v1 allows `{ "enabled": bool }` overrides that only toggle an existing server.
+            if v.as_object().is_some_and(|o| o.len() == 1 && o.get("enabled").is_some_and(Value::is_boolean)) {
+                continue;
+            }
+            if !seen.insert(label.as_str()) {
+                return Err(Reason::DuplicateKey);
+            }
+            entries.push((label.as_str(), normalize_opencode_entry(v)));
+        }
+
+        if entries.len() > MAX_PER_SOURCE || self.servers.len() + entries.len() > MAX_SERVERS {
+            return Err(Reason::ScanLimitReached);
+        }
+        for (i, (label, v)) in entries.into_iter().enumerate() {
+            self.servers.push(servers::read(Family::Opencode, source, scope, label, i, &v));
         }
         Ok(())
     }
@@ -179,6 +224,44 @@ impl Rows {
 /// The name, or a numbered stand-in when it looks like a secret.
 fn kept(name: &str, i: usize) -> String {
     servers::label(name).filter(|n| !n.contains(WITHHELD)).unwrap_or_else(|| format!("{WITHHELD} {}]", i + 1))
+}
+
+fn validate_server_flags(v: &Value) -> Result<(), Reason> {
+    let flag = |key: &str| v.get(key).map(|v| v.as_bool().ok_or(Reason::UnexpectedShape)).transpose();
+    if matches!((flag("enabled")?, flag("disabled")?), (Some(a), Some(b)) if a == b) {
+        return Err(Reason::UnexpectedShape);
+    }
+    Ok(())
+}
+
+/// Normalizes an OpenCode MCP server entry into the standard shape `servers::read`
+/// expects (`command` string + `args` array for `type: "local"`). Entries that
+/// don't match OpenCode's documented shape are kept un-normalized so they stay
+/// unknown rather than looking clean.
+fn normalize_opencode_entry(v: &Value) -> Value {
+    let Some(m) = v.as_object() else {
+        return v.clone();
+    };
+    let mut out = m.clone();
+    let kind = m.get("type").and_then(Value::as_str);
+    if kind == Some("local") && !m.contains_key("url") && !m.contains_key("args") {
+        match m.get("command") {
+            Some(Value::Array(arr)) if !arr.is_empty() && arr.iter().all(Value::is_string) => {
+                out.insert("command".into(), arr[0].clone());
+                if arr.len() > 1 {
+                    out.insert("args".into(), Value::Array(arr[1..].to_vec()));
+                }
+            }
+            Some(Value::String(s)) => {
+                // OpenCode requires `command` to be an array of strings; a bare string is not valid.
+                out.insert("command".into(), Value::Array(vec![Value::String(s.clone())]));
+            }
+            _ => {}
+        }
+    } else if let Some(Value::String(s)) = m.get("command") {
+        out.insert("command".into(), Value::Array(vec![Value::String(s.clone())]));
+    }
+    Value::Object(out)
 }
 
 const MAX_PER_SOURCE: usize = 1000;
@@ -292,6 +375,7 @@ pub fn scan(o: &Options) -> Snapshot {
                 }
                 Shape::ClaudeSettings => rows.claude_settings(s, m, plain),
                 Shape::CodexToml => rows.codex(s, m),
+                Shape::Opencode => rows.opencode_servers(s.key, s.scope, m.get("mcp")),
             }
             .map_err(Some),
         };

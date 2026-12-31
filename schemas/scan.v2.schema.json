@@ -89,7 +89,8 @@
          "gemini_cli",
          "claude_desktop",
          "cline",
-         "windsurf"
+         "windsurf",
+         "opencode"
         ]
        },
        {
@@ -165,7 +166,8 @@
        "gemini_cli",
        "claude_desktop",
        "cline",
-       "windsurf"
+       "windsurf",
+       "opencode"
       ]
      },
      "found": {
@@ -216,7 +218,8 @@
        "gemini_cli",
        "claude_desktop",
        "cline",
-       "windsurf"
+       "windsurf",
+       "opencode"
       ]
      },
      "source": {
@@ -344,7 +347,8 @@
        "gemini_cli",
        "claude_desktop",
        "cline",
-       "windsurf"
+       "windsurf",
+       "opencode"
       ]
      },
      "source": {

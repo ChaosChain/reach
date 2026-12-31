@@ -202,6 +202,60 @@
     },
     {
       "confidence": "measured",
+      "source": "opencode.config",
+      "family": "opencode",
+      "scope": "user",
+      "location": "~/.config/opencode/opencode.json",
+      "status": "absent",
+      "reason": null
+    },
+    {
+      "confidence": "measured",
+      "source": "opencode.config_jsonc",
+      "family": "opencode",
+      "scope": "user",
+      "location": "~/.config/opencode/opencode.jsonc",
+      "status": "absent",
+      "reason": null
+    },
+    {
+      "confidence": "measured",
+      "source": "opencode.workspace_config",
+      "family": "opencode",
+      "scope": "workspace",
+      "location": "<workspace>/opencode.json",
+      "status": "out_of_scope",
+      "reason": "workspace_not_selected"
+    },
+    {
+      "confidence": "measured",
+      "source": "opencode.workspace_config_jsonc",
+      "family": "opencode",
+      "scope": "workspace",
+      "location": "<workspace>/opencode.jsonc",
+      "status": "out_of_scope",
+      "reason": "workspace_not_selected"
+    },
+    {
+      "confidence": "measured",
+      "source": "opencode.workspace_dir_config",
+      "family": "opencode",
+      "scope": "workspace",
+      "location": "<workspace>/.opencode/opencode.json",
+      "status": "out_of_scope",
+      "reason": "workspace_not_selected"
+    },
+    {
+      "confidence": "measured",
+      "source": "opencode.workspace_dir_config_jsonc",
+      "family": "opencode",
+      "scope": "workspace",
+      "location": "<workspace>/.opencode/opencode.jsonc",
+      "status": "out_of_scope",
+      "reason": "workspace_not_selected"
+    },
+    {
+      "confidence": "measured",
       "source": "credentials..aws/credentials",
       "family": null,
       "scope": "user",

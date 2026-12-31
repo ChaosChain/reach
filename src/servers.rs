@@ -28,10 +28,10 @@ re!(
     r"(?:^|[^A-Za-z0-9_])(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abeprs]-[A-Za-z0-9-]{10,}|A[KS]IA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|glpat-[A-Za-z0-9_-]{16,}|[rs]k_(?:live|test)_[A-Za-z0-9]{16,}|npm_[A-Za-z0-9]{30,}|lin_api_[A-Za-z0-9]{20,}|ntn_[A-Za-z0-9]{20,}|hf_[A-Za-z0-9]{20,}|eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.)|[A-Za-z][A-Za-z0-9+.-]*://[^\s:/@?#]*:[^\s@/?#]+@"
 );
 re!(with_default, r"\$\{[^}:]*:-([^}]*)\}");
-re!(braces, r"\$\{[^}]*\}|\{env:[^}]*\}");
+re!(braces, r"\$\{[^}]*\}|\{(?:env|file):[^}]*\}");
 re!(lower_reference, r"^\$[A-Za-z_][A-Za-z0-9_]*$");
 re!(bare_reference, r"^(\$[A-Z_][A-Z0-9_]*|%[A-Za-z_][A-Za-z0-9_]*%)$");
-re!(any_reference, r"\$\{|\$[A-Za-z_(]|`|\{env:|%[A-Za-z_][A-Za-z0-9_]*%");
+re!(any_reference, r"\$\{|\$[A-Za-z_(]|`|\{(?:env|file):|%[A-Za-z_][A-Za-z0-9_]*%");
 re!(
     placeholder,
     r"(?i)^(<.*>|\{\{.*\}\}|\[.*\]|\.{3,}|x{3,}|\*+|your[-_ ].*|your.*(key|token|secret|password|pass|here)|(my|insert|enter|replace|paste|change|add)[-_ ].*(key|token|secret|password|here|me)|changeme|example|todo|redacted)$"
@@ -109,7 +109,7 @@ fn judge(name: &str, raw: &str) -> Sign {
     if let Some(c) = inner_password().captures(&bare) {
         sign = sign.max(judge("PASSWORD", &c[1]));
     }
-    if raw.starts_with('{') && !raw.starts_with("{env:") {
+    if raw.starts_with('{') && !raw.starts_with("{env:") && !raw.starts_with("{file:") {
         if let Ok(Value::Object(m)) = serde_json::from_str::<Value>(raw) {
             return m.iter().filter_map(|(k, v)| Some(judge(k, v.as_str()?))).max().unwrap_or(Sign::No);
         }
@@ -657,6 +657,10 @@ pub fn read(family: Family, source: &str, scope: Scope, raw_label: &str, ordinal
     match m.get("command") {
         None | Some(Value::Null) => {}
         Some(Value::String(c)) => line.push(c.clone()),
+        Some(Value::Array(a)) => {
+            understood = false;
+            line.extend(a.iter().filter_map(Value::as_str).map(String::from));
+        }
         Some(_) => understood = false,
     }
     match m.get("args") {
@@ -674,7 +678,7 @@ pub fn read(family: Family, source: &str, scope: Scope, raw_label: &str, ordinal
     let whole = line.len() == 1 && line[0].contains(' ') && !line[0].starts_with('/');
 
     let mut found = Secrets::default();
-    for v in ["env", "headers", "http_headers"].iter().filter_map(|k| m.get(*k)).filter(|v| !v.is_null() && !v.is_object()) {
+    for v in ["env", "environment", "headers", "http_headers"].iter().filter_map(|k| m.get(*k)).filter(|v| !v.is_null() && !v.is_object()) {
         found.unclear = true;
         let words = |s: &str| s.split_whitespace().map(String::from).collect::<Vec<_>>();
         match v {
