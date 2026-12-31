@@ -39,6 +39,7 @@ pub fn family(f: Family) -> &'static str {
         Family::Cline => "Cline",
         Family::Windsurf => "Windsurf",
         Family::Opencode => "OpenCode",
+        Family::Zed => "Zed",
     }
 }
 

@@ -98,6 +98,7 @@ fn an_old_problem_stays_old_in_every_file() {
             Shape::McpServers | Shape::GeminiSettings => servers(LOOSE),
             Shape::VsCode => format!("{{\"servers\":{{{LOOSE}}}}}"),
             Shape::Opencode => r#"{"mcp":{"issues":{"type":"local","command":["npx","-y","@acme/issues"]}}}"#.into(),
+            Shape::Zed => format!("{{\"context_servers\":{{{LOOSE}}}}}"),
             Shape::ClaudeSettings => r#"{"permissions":{"allow":["Bash"]}}"#.into(),
             Shape::CodexToml => "[mcp_servers.issues]\ncommand = \"npx\"\nargs = [\"@acme/issues\"]\n".into(),
             Shape::ClaudeState | Shape::VsCodeSettings => continue,

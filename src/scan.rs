@@ -186,6 +186,28 @@ impl Rows {
         }
     }
 
+    /// Zed stores MCP servers under `context_servers` in `settings.json`,
+    /// supporting flat stdio (`command`/`args`/`env`), legacy nested
+    /// `command: { path, args, env }`, remote `url`/`headers`/`oauth`, and
+    /// extension `settings` entries.
+    fn zed_servers(&mut self, source: &str, scope: Scope, section: Option<&Value>) -> Result<(), Reason> {
+        let table = match section {
+            None => return Ok(()),
+            Some(v) => v.as_object().ok_or(Reason::UnexpectedShape)?,
+        };
+        if table.len() > MAX_PER_SOURCE || self.servers.len() + table.len() > MAX_SERVERS {
+            return Err(Reason::ScanLimitReached);
+        }
+        for v in table.values() {
+            validate_server_flags(v)?;
+        }
+        for (i, (label, v)) in table.iter().enumerate() {
+            let entry = normalize_zed_entry(v);
+            self.server(Family::Zed, source, scope, label, i, &entry);
+        }
+        Ok(())
+    }
+
     fn setting(&mut self, s: &Source, profile: Option<&str>, key: &str, value: &str) {
         self.settings.push(Setting {
             confidence: Confidence::Measured,
@@ -313,6 +335,33 @@ fn normalize_opencode_entry(v: &Value) -> Value {
     Value::Object(out)
 }
 
+/// Normalizes Zed's older nested `command: { path, args, env }` object form
+/// into flat `command`/`args`/`env` while leaving current flat stdio, remote
+/// HTTP, extension, and malformed entries intact.
+fn normalize_zed_entry(v: &Value) -> Value {
+    let Some(m) = v.as_object() else {
+        return v.clone();
+    };
+    let Some(cmd_obj) = m.get("command").and_then(Value::as_object) else {
+        return v.clone();
+    };
+    if m.contains_key("url") || m.contains_key("args") || m.contains_key("env") {
+        return v.clone();
+    }
+    let Some(path) = cmd_obj.get("path").filter(|p| p.is_string()) else {
+        return v.clone();
+    };
+    let mut out = m.clone();
+    out.insert("command".into(), path.clone());
+    if let Some(args) = cmd_obj.get("args") {
+        out.insert("args".into(), args.clone());
+    }
+    if let Some(env) = cmd_obj.get("env") {
+        out.insert("env".into(), env.clone());
+    }
+    Value::Object(out)
+}
+
 const MAX_PER_SOURCE: usize = 1000;
 const MAX_SERVERS: usize = 5000;
 
@@ -408,8 +457,8 @@ pub fn scan_with_raw(o: &Options) -> (Snapshot, Raw) {
         let parsed = if s.key == MANAGED_DROPINS { dropins(&reader, root, &mut plain) } else { reader.text(root, &s.rel).and_then(|t| {
             let t = if s.key == MANAGED_SETTINGS { or_empty(t) } else { t };
             plain = s.shape != Shape::ClaudeSettings || parse::is_plain_json(&t);
-            // To VS Code, a file with nothing but comments has no settings.
-            let t = if s.shape == Shape::VsCodeSettings && parse::without_comments(&t).trim().is_empty() { "{}".into() } else { t };
+            // To VS Code and Zed, a settings file with nothing but comments has no settings.
+            let t = if matches!(s.shape, Shape::VsCodeSettings | Shape::Zed) && parse::without_comments(&t).trim().is_empty() { "{}".into() } else { t };
             if s.shape == Shape::CodexToml { parse::toml(&t) } else { parse::json(&t) }.map_err(Miss::Refused)
         }) };
         if let (Some(raw), Ok(m)) = (&mut rows.raw, &parsed) {
@@ -433,6 +482,7 @@ pub fn scan_with_raw(o: &Options) -> (Snapshot, Raw) {
                 Shape::ClaudeSettings => rows.claude_settings(s, m, plain),
                 Shape::CodexToml => rows.codex(s, m),
                 Shape::Opencode => rows.opencode_servers(s.key, s.scope, m.get("mcp")),
+                Shape::Zed => rows.zed_servers(s.key, s.scope, m.get("context_servers")),
             }
             .map_err(Some),
         };

@@ -256,6 +256,24 @@
     },
     {
       "confidence": "measured",
+      "source": "zed.settings",
+      "family": "zed",
+      "scope": "user",
+      "location": "~/.config/zed/settings.json",
+      "status": "absent",
+      "reason": null
+    },
+    {
+      "confidence": "measured",
+      "source": "zed.workspace_settings",
+      "family": "zed",
+      "scope": "workspace",
+      "location": "<workspace>/.zed/settings.json",
+      "status": "out_of_scope",
+      "reason": "workspace_not_selected"
+    },
+    {
+      "confidence": "measured",
       "source": "credentials..aws/credentials",
       "family": null,
       "scope": "user",

@@ -14,6 +14,7 @@ pub enum Shape {
     ClaudeSettings,
     CodexToml,
     Opencode,
+    Zed,
 }
 
 pub struct Source {
@@ -67,6 +68,8 @@ pub fn all() -> Vec<Source> {
         s("opencode.workspace_config_jsonc", Family::Opencode, Workspace, Shape::Opencode, home("opencode.jsonc")),
         s("opencode.workspace_dir_config", Family::Opencode, Workspace, Shape::Opencode, home(".opencode/opencode.json")),
         s("opencode.workspace_dir_config_jsonc", Family::Opencode, Workspace, Shape::Opencode, home(".opencode/opencode.jsonc")),
+        s("zed.settings", Family::Zed, User, Shape::Zed, home(".config/zed/settings.json")),
+        s("zed.workspace_settings", Family::Zed, Workspace, Shape::Zed, home(".zed/settings.json")),
     ]
 }
 
