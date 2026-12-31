@@ -775,3 +775,46 @@ fn opencode_malformed_entries_stay_incomplete_and_never_look_clean() {
     assert_eq!(status(&s2, "opencode.config"), (Status::Unavailable, Some(Reason::DuplicateKey)));
     assert!(s2.servers.is_empty());
 }
+
+#[test]
+fn opencode_file_variable_references_are_not_inline_secrets() {
+    let h = Home::new();
+    h.put(
+        ".config/opencode/opencode.json",
+        &format!(
+            r#"{{
+  "mcp": {{
+    "local_file_ref": {{
+      "type": "local",
+      "command": ["npx", "a@1.0.0"],
+      "environment": {{
+        "API_KEY": "{{file:~/.secrets/key}}"
+      }}
+    }},
+    "remote_header_file_ref": {{
+      "type": "remote",
+      "url": "https://mcp.example.com/sse",
+      "headers": {{
+        "Authorization": "Bearer {{file:~/.secrets/key}}"
+      }}
+    }},
+    "mixed_literal_still_flagged": {{
+      "type": "local",
+      "command": ["npx", "b@1.0.0"],
+      "environment": {{
+        "API_KEY": "{{file:~/.secrets/key}} {CANARY}"
+      }}
+    }}
+  }}
+}}"#
+        ),
+    );
+    let s = h.scan();
+    assert_eq!(status(&s, "opencode.config"), (Status::Checked, None));
+    assert_eq!(server(&s, "local_file_ref").secret, Secret::Reference);
+    assert_eq!(server(&s, "remote_header_file_ref").secret, Secret::Reference);
+    assert_eq!(server(&s, "mixed_literal_still_flagged").secret, Secret::Literal);
+    assert_eq!(rules(&s), ["mcp.inline_secret"]);
+    assert_eq!(s.derived.findings.len(), 1);
+    assert_eq!(s.derived.findings[0].subject, server(&s, "mixed_literal_still_flagged").id);
+}
