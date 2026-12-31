@@ -90,7 +90,8 @@
          "claude_desktop",
          "cline",
          "windsurf",
-         "opencode"
+         "opencode",
+         "zed"
         ]
        },
        {
@@ -167,7 +168,8 @@
        "claude_desktop",
        "cline",
        "windsurf",
-       "opencode"
+       "opencode",
+       "zed"
       ]
      },
      "found": {
@@ -219,7 +221,8 @@
        "claude_desktop",
        "cline",
        "windsurf",
-       "opencode"
+       "opencode",
+       "zed"
       ]
      },
      "source": {
@@ -348,7 +351,8 @@
        "claude_desktop",
        "cline",
        "windsurf",
-       "opencode"
+       "opencode",
+       "zed"
       ]
      },
      "source": {

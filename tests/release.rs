@@ -42,12 +42,13 @@ fn a2_every_family_is_read_once_and_programs_are_not_run() {
     h.put(&format!("{APPS}/Code/User/mcp.json"), &format!("{{\"servers\":{{{PIN_ONLY}}}}}"));
     h.put(".codex/config.toml", "[mcp_servers.issues]\ncommand = \"npx\"\nargs = [\"@acme/issues@1.2.3\"]\n");
     h.put(".config/opencode/opencode.json", r#"{"mcp":{"servers":{"issues":{"type":"local","command":["npx","-y","@acme/issues@1.2.3"]}}}}"#);
+    h.put(".config/zed/settings.json", &format!("{{\"context_servers\":{{{PIN_ONLY}}}}}"));
     for n in ["claude", "codex"] {
         h.put(&format!(".local/bin/{n}"), &format!("#!/bin/sh\ntouch '{}/ran'\n", h.0.display()));
         h.mode(&format!(".local/bin/{n}"), 0o755);
     }
     let s = h.scan();
-    assert_eq!((s.derived.totals.agent_configs, s.derived.totals.mcp_entries, s.derived.totals.findings), (9, 9, 0));
+    assert_eq!((s.derived.totals.agent_configs, s.derived.totals.mcp_entries, s.derived.totals.findings), (10, 10, 0));
     assert!(s.programs.iter().all(|p| p.found == Found::Yes));
     h.ok(0, &[]);
     assert!(!h.0.join("ran").exists());
@@ -817,4 +818,139 @@ fn opencode_file_variable_references_are_not_inline_secrets() {
     assert_eq!(rules(&s), ["mcp.inline_secret"]);
     assert_eq!(s.derived.findings.len(), 1);
     assert_eq!(s.derived.findings[0].subject, server(&s, "mixed_literal_still_flagged").id);
+}
+
+#[test]
+fn zed_flags_risky_context_servers_and_keeps_close_clean_entries_quiet() {
+    let h = Home::new();
+    let secret = "ghp_canaryZEDtoken1234567890abcdef12";
+    // User `~/.config/zed/settings.json` with JSONC comments & trailing commas:
+    // - `risky_stdio` SHOULD be flagged: unpinned npx package + inline secret in `env`
+    // - `clean_stdio` looks close (uses `npx` + `env`), but SHOULD NOT be flagged:
+    //   pinned exact version + `${...}` env reference
+    // - `clean_remote` looks close (uses `Authorization` header), but SHOULD NOT be flagged:
+    //   https:// + `${...}` env reference
+    // - `legacy_nested` tests Zed's older `command: { path, args, env }` object shape
+    // - `paused` has `enabled: false` and no secret, so SHOULD NOT be flagged
+    h.put(
+        ".config/zed/settings.json",
+        &format!(
+            r#"{{
+  // Zed user settings
+  "theme": "One Dark",
+  "context_servers": {{
+    "risky_stdio": {{
+      "command": "npx",
+      "args": ["-y", "@acme/tools"],
+      "env": {{
+        "GITHUB_TOKEN": "{secret}",
+      }},
+      "enabled": true,
+    }},
+    "clean_stdio": {{
+      "command": "npx",
+      "args": ["-y", "@acme/tools@1.2.3"],
+      "env": {{
+        "GITHUB_TOKEN": "${{ACME_GITHUB_TOKEN}}",
+      }},
+      "enabled": true,
+    }},
+    "clean_remote": {{
+      "url": "https://mcp.example.com/mcp",
+      "headers": {{
+        "Authorization": "Bearer ${{ACME_REMOTE_TOKEN}}",
+      }},
+    }},
+    "legacy_nested": {{
+      "command": {{
+        "path": "uvx",
+        "args": ["acme-mcp==2.0.0"],
+        "env": {{
+          "API_KEY": "${{ACME_PYPI_KEY}}",
+        }},
+      }},
+    }},
+    "paused": {{
+      "command": "npx",
+      "args": ["-y", "@acme/other"],
+      "enabled": false,
+    }},
+  }},
+}}"#
+        ),
+    );
+
+    let s = h.scan();
+    assert_eq!(status(&s, "zed.settings"), (Status::Checked, None));
+    assert_eq!(s.derived.totals.agent_configs, 1);
+    assert_eq!(s.derived.totals.mcp_entries, 5);
+    assert_eq!(s.derived.totals.incomplete_checks, 0);
+    assert_eq!(rules(&s), ["mcp.inline_secret", "mcp.unpinned"]);
+    assert_eq!(s.derived.groups.len(), 1);
+    assert_eq!(s.derived.groups[0].kind, GroupKind::SecretWithMutablePackage);
+
+    let risky = server(&s, "risky_stdio");
+    assert_eq!((risky.family, risky.runs, risky.pin, risky.secret), (Family::Zed, Runs::Npm, Pin::Mutable, Secret::Literal));
+    assert_eq!(risky.literal_in, ["GITHUB_TOKEN"]);
+
+    let clean_stdio = server(&s, "clean_stdio");
+    assert_eq!((clean_stdio.runs, clean_stdio.pin, clean_stdio.secret), (Runs::Npm, Pin::Fixed, Secret::Reference));
+
+    let clean_remote = server(&s, "clean_remote");
+    assert_eq!((clean_remote.runs, clean_remote.pin, clean_remote.scheme, clean_remote.secret), (Runs::Remote, Pin::NotApplicable, Some(Scheme::Https), Secret::Reference));
+
+    let legacy = server(&s, "legacy_nested");
+    assert_eq!((legacy.runs, legacy.pin, legacy.secret), (Runs::Pypi, Pin::Fixed, Secret::Reference));
+
+    assert!(!server(&s, "paused").enabled);
+
+    // Ensure secrets never leak into JSON output and saved scan reloads cleanly.
+    let raw = h.ok(0, &["--json"]);
+    assert!(!raw.contains(secret) && !raw.contains("canary"));
+    assert!(load(&raw).is_ok());
+
+    // Workspace `.zed/settings.json` with unencrypted HTTP remote + extension secret.
+    let ws = h.0.join("project");
+    let ext_secret = "sk-canaryZEDextSecret1234567890abcd";
+    h.put(
+        "project/.zed/settings.json",
+        &format!(
+            r#"{{
+  "context_servers": {{
+    "http_remote": {{
+      "url": "http://mcp.example.com/mcp"
+    }},
+    "github_ext": {{
+      "settings": {{
+        "github_personal_access_token": "{ext_secret}"
+      }}
+    }}
+  }}
+}}"#
+        ),
+    );
+    let ws_scan = h.scan_in(&ws);
+    assert_eq!(status(&ws_scan, "zed.workspace_settings"), (Status::Checked, None));
+    assert_eq!(ws_scan.derived.totals.mcp_entries, 7);
+    assert_eq!(rules(&ws_scan), ["mcp.http", "mcp.inline_secret", "mcp.inline_secret", "mcp.unpinned"]);
+    // Extension entries without command/url stay unknown for version (never falsely clean).
+    let ext = server(&ws_scan, "github_ext");
+    assert_eq!((ext.runs, ext.pin, ext.secret), (Runs::Unknown, Pin::Unknown, Secret::Literal));
+    assert_eq!(ext.literal_in, ["github_personal_access_token"]);
+    assert!(!save(&ws_scan).contains(ext_secret));
+}
+
+#[test]
+fn zed_comments_only_settings_and_malformed_context_servers() {
+    let h = Home::new();
+    h.put(".config/zed/settings.json", "// default comments-only Zed settings\n");
+    let s = h.scan();
+    assert_eq!(status(&s, "zed.settings"), (Status::Checked, None));
+    assert_eq!(s.derived.totals.mcp_entries, 0);
+    assert_eq!(s.derived.totals.incomplete_checks, 0);
+
+    // Malformed nested command object (missing `path`) must stay unknown, never clean.
+    h.put(".config/zed/settings.json", r#"{"context_servers":{"broken":{"command":{"args":["-y","@acme/tools@1.0.0"]}}}}"#);
+    let out = h.ok(3, &["--save", "z.json"]);
+    assert!(out.contains("Not known: the broken tool"), "{out}");
 }
