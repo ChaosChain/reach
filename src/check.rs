@@ -120,18 +120,20 @@ impl<'a> Version<'a> {
         chosen.and_then(|p| from(&s.source, Some(p))).or_else(|| from(&s.source, None))
     }
 
-    /// The deny or ask rules in the project's Claude Code settings.
-    fn limits(&self, list: &str) -> Vec<&str> {
+    /// The deny or ask rules in each of the project's Claude Code settings files.
+    fn limits(&self, list: &str) -> Vec<Vec<&str>> {
         let files = CLAUDE.iter().filter_map(|c| self.raw.files.get(*c)?.get("permissions")?.get(list)?.as_array());
-        files.flatten().filter_map(Value::as_str).map(str::trim).collect()
+        files.map(|rules| rules.iter().filter_map(Value::as_str).map(str::trim).collect()).collect()
     }
 
     /// Whether every rule that limited Claude Code before still does, and as
     /// firmly: a deny rule replaced by an ask rule doesn't count.
     fn still_limited(&self, was: &Version) -> bool {
         let (deny, ask) = (self.limits("deny"), self.limits("ask"));
-        let covered = |old: &&str, by: &[&str]| by.iter().any(|new| covers(new, old));
-        was.limits("deny").iter().all(|r| covered(r, &deny)) && was.limits("ask").iter().all(|r| covered(r, &deny) || covered(r, &ask))
+        let kept = |list: &str, by: &[&Vec<&str>]| {
+            was.limits(list).iter().all(|old| (0..old.len()).filter(|i| exception(old[*i]).is_none()).all(|i| by.iter().any(|new| holds(new, old[i], &old[i + 1..]))))
+        };
+        kept("deny", &deny.iter().collect::<Vec<_>>()) && kept("ask", &deny.iter().chain(&ask).collect::<Vec<_>>())
     }
 
     /// Whether this version has the same entry, written the same way. A name
@@ -166,7 +168,7 @@ impl<'a> Version<'a> {
     fn why_again(&self, was: &Version, f: &Finding) -> Option<&'static str> {
         was.snap.finding(&f.id)?;
         self.snap.setting(&f.subject)?;
-        Some(if f.rule == Rule::ClaudeShell { "This change removes or edits a rule that limited it, and no other rule clearly covers the same things." } else { "This change puts this setting in use." })
+        Some(if f.rule == Rule::ClaudeShell { "This change removes or loosens a rule that limited it, and no other rule clearly covers the same things." } else { "This change puts this setting in use." })
     }
 
     /// An unread file is the same one only if its bytes are, or if it is the
@@ -202,6 +204,102 @@ fn matches_all(pattern: &str, text: &str) -> bool {
     middle.split('*').all(|part| left.find(part).map(|at| left = &left[at + part.len()..]).is_some())
 }
 
+/// A path rule that starts with `!` opens up what the rules before it, in the
+/// same list, had covered. Its tool and path.
+fn exception(rule: &str) -> Option<(&str, &str)> {
+    let (tool, rest) = rule.split_once('(').filter(|(tool, _)| matches!(*tool, "Read" | "Edit"))?;
+    Some((tool, rest.strip_suffix(')').unwrap_or(rest).strip_prefix('!')?))
+}
+
+/// Whether a list still covers everything one older rule did. `after` is what
+/// followed that rule: its exceptions were there before.
+fn holds(list: &[&str], old: &str, after: &[&str]) -> bool {
+    // An exception opens only what it names, not what's inside. So an older one
+    // counts only if it's the same, or named more, and the rule before it still
+    // stops things in the same folder.
+    let folder = |rule: &str| {
+        let path = rule.split_once('(')?.1.strip_suffix(')')?;
+        let path = path.strip_prefix("./").or_else(|| path.strip_prefix("**/")).unwrap_or(path);
+        let (folder, name) = path.rsplit_once('/').unwrap_or(("", path));
+        (name != "**").then(|| folder.to_string())
+    };
+    let known = |rule: &str, new: &str, (tool, path): (&str, &str)| {
+        let wider = |o: &str| o.ends_with(')') && exception(o).is_some_and(|(t, p)| t == tool && !(p.to_string() + path).contains(['/', '?', '[', ']', '\\']) && matches_all(p, path));
+        (rule == old || folder(rule).is_some_and(|f| folder(old) == Some(f))) && after.iter().any(|o| *o == new || wider(o))
+    };
+    let opens = |rule: &str, new: &str| {
+        // Exceptions reach only rules for the same tool with a path in the project.
+        let reached = |(tool, _): &(&str, &str)| rule.split_once('(').is_some_and(|(t, path)| t == *tool && !path.starts_with(['/', '~']));
+        // `./*` stops whole folders. An exception for one opens all that's in it.
+        let whole = rule != old && rule.ends_with("(./*)");
+        exception(new).filter(reached).is_some_and(|e| whole || !(misses(e.1, old) || known(rule, new, e)))
+    };
+    (0..list.len()).any(|i| covers(list[i], old) && !list[i + 1..].iter().any(|new| opens(list[i], new)))
+}
+
+/// Whether an exception surely leaves alone the one file or folder an older
+/// rule names: no name in that rule's path is one the exception could mean.
+fn misses(exception: &str, old: &str) -> bool {
+    let special = |s: &str| s.contains(['?', '[', ']', '\\']);
+    let name = exception.trim_end_matches('/').rsplit('/').next().unwrap_or_default().to_lowercase();
+    let Some((_, path)) = old.split_once('(') else { return false };
+    let path = path.strip_suffix(')').unwrap_or(path).to_lowercase();
+    !special(&name) && !special(&path) && !path.contains('*') && !path.split('/').any(|step| matches_all(&name, step))
+}
+
+/// Where a path in a rule starts, and its steps. `None` when it isn't clear.
+fn steps(path: &str) -> Option<(&str, Vec<&str>)> {
+    let (from, rest) = ["//", "~/", "/", "./"].into_iter().find_map(|f| Some((f, path.strip_prefix(f)?))).unwrap_or(("", path));
+    let mut steps: Vec<&str> = rest.split('/').collect();
+    if steps.iter().any(|s| matches!(*s, "" | "." | "..")) {
+        return None;
+    }
+    // One name, alone or as `name/**`, is matched in any folder.
+    let anywhere = steps.len() == 1 || (steps.len() == 2 && steps[1] == "**");
+    steps.dedup_by(|a, b| *a == "**" && *b == "**");
+    // At the end, both mean everything in that folder.
+    if let Some(last) = steps.last_mut().filter(|s| **s == "**") {
+        *last = "*";
+    }
+    match from {
+        // Claude Code's guide isn't clear about `./name`, so it's kept apart.
+        "./" if anywhere && steps[0] != "*" => return Some((from, steps)),
+        "" | "./" if anywhere => steps.insert(0, "**"),
+        "" | "./" => {}
+        _ => return Some((from, steps)),
+    }
+    Some(("", steps))
+}
+
+/// Whether one path pattern surely covers all that another does. `*` stays
+/// inside one step, `**` is any number of them, and a folder includes its files.
+fn covers_path(new: &str, old: &str) -> bool {
+    if new.starts_with('!') || new.contains(['?', '[', ']', '{', '}', '\\']) {
+        return false;
+    }
+    let (Some((from, new)), Some((old_from, old))) = (steps(new), steps(old)) else { return false };
+    if from != old_from && !(old_from == "./" && from.is_empty() && new[0] == "**") {
+        return false;
+    }
+    let mut left = &old[..];
+    new.split(|s| *s == "**").enumerate().all(|(i, part)| {
+        let fits = |at: &usize| left.len() >= at + part.len() && part.iter().zip(&left[*at..]).all(|(n, o)| *o != "**" && matches_all(n, o));
+        // Only what follows a `**` may start further on.
+        let found = (0..=if i == 0 { 0 } else { left.len() }).find(fits);
+        found.map(|at| left = &left[at + part.len()..]).is_some()
+    })
+}
+
+/// Whether one Bash pattern surely covers all that another does.
+fn covers_command(new: &str, old: &str) -> bool {
+    // `git:*` is another way to write `git *`. Both also match `git` alone.
+    let spaced = |t: &str| t.strip_suffix(":*").map_or(t.to_string(), |t| format!("{t} *"));
+    let alone = |t: &str| t.strip_suffix(" *").filter(|t| !t.contains('*')).map(str::to_string);
+    let (new, old) = (spaced(new), spaced(old));
+    let hit = |text: &str| matches_all(&new, text) || alone(&new).as_deref() == Some(text);
+    hit(&old) && alone(&old).is_none_or(|old| hit(&old))
+}
+
 /// Whether one deny or ask rule surely covers everything another does. When it
 /// isn't clear, the answer is no. Follows code.claude.com/docs/en/permissions.
 fn covers(new: &str, old: &str) -> bool {
@@ -230,16 +328,13 @@ fn covers(new: &str, old: &str) -> bool {
         let whole = |t: &str| if t.strip_prefix("mcp__").is_some_and(|s| !s.contains("__") && !s.contains('*')) { format!("{t}__*") } else { t.to_string() };
         return matches_all(&whole(tool), &whole(old_tool));
     }
-    let (Some(new), Some(old), true) = (text, old_text, tool == "Bash" && old_tool == "Bash") else { return false };
-    // Claude Code ignores `Bash(command:…)`.
-    if new.trim_start().strip_prefix("command").is_some_and(|r| r.trim_start().starts_with(':')) {
-        return false;
+    let (Some(new), Some(old), true) = (text, old_text, tool == old_tool) else { return false };
+    match tool {
+        "Read" | "Edit" => covers_path(new, old),
+        // Claude Code ignores `Bash(command:…)`.
+        "Bash" => !new.trim_start().strip_prefix("command").is_some_and(|r| r.trim_start().starts_with(':')) && covers_command(new, old),
+        _ => false,
     }
-    // `git:*` is another way to write `git *`. Both also match `git` alone.
-    let spaced = |t: &str| t.strip_suffix(":*").map_or(t.to_string(), |t| format!("{t} *"));
-    let (new, old) = (spaced(new), spaced(old));
-    let Some(start) = new.strip_suffix('*').filter(|s| !s.contains('*')) else { return false };
-    old.split('*').next().is_some_and(|o| o.starts_with(start)) || start.strip_suffix(' ') == Some(&old)
 }
 
 /// The line that starts this entry, or `None` when it isn't clear which one does.

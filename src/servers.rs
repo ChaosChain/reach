@@ -545,7 +545,8 @@ fn launches(a: &[String]) -> bool {
         "docker" | "podman" | "pipx" | "uv" => next(&["run"]),
         "pnpm" | "yarn" => next(&["dlx"]),
         "bun" | "npm" => next(&["x", "exec"]),
-        "deno" | "dx" => a.iter().any(|w| remote(w)),
+        // What its options load counts too, so they're read as they are for Deno itself.
+        base @ ("deno" | "dx") => a.iter().any(|w| remote(w)) || ((base == "dx" && a.len() > 1 || next(&["run", "serve", "watch", "x"])) && deno(base, &a[1..]).runs != Runs::Program),
         _ => false,
     }
 }

@@ -146,6 +146,12 @@ fi
 
 if [[ ! -d $path ]]; then
   if [[ -n $older && $(g cat-file -t "$older:$path" 2>/dev/null) == tree ]]; then
+    # A folder renamed only in capitals is still the same one on a Mac.
+    if [[ -s $work/now ]]; then
+      IFS= read -r line <"$work/now"
+      name=${line#*$'\t'}
+      quit "There is no folder called $path now, but this change has ${name//$mark/$break}. On a Mac, agents may read it. If the folder has a new name, change “path” to match."
+    fi
     echo "This change removes $(escape "$path"), so there are no settings to check."
     exit 0
   fi

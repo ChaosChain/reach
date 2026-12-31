@@ -276,6 +276,28 @@ fn a_name_in_other_capitals_is_checked_or_named() {
 }
 
 #[test]
+fn a_folder_renamed_only_in_capitals_is_not_gone() {
+    let r = Repo::new();
+    let base = r.commit("apps/client/.mcp.json", &servers(PINNED));
+    r.git(&["checkout", "-q", "-b", "change"]);
+    r.git(&["mv", "apps/client", "apps/moving"]);
+    r.git(&["mv", "apps/moving", "apps/Client"]);
+    r.commit("apps/Client/.mcp.json", &servers(LOOSE));
+    let path = [("REACH_PATH", "apps/client")];
+    let ran = r.pull_request(&base, &path);
+    assert_eq!(ran.code, Some(1), "{}", ran.out);
+    // On a disk that ignores capitals, it's still the same folder.
+    let same = r.dir().join("apps/client").exists();
+    assert!(ran.out.contains(if same { "can change version" } else { "has apps/Client/.mcp.json" }), "{}", ran.out);
+    // One that is really gone has nothing to check.
+    r.git(&["checkout", "-q", "change"]);
+    r.git(&["mv", "apps/Client", "apps/other"]);
+    r.saved();
+    let ran = r.pull_request(&base, &path);
+    assert!(ran.code == Some(0) && ran.out.contains("removes apps/client"), "{}", ran.out);
+}
+
+#[test]
 fn a_checkout_in_a_subfolder_is_refused() {
     let r = Repo::new();
     let base = r.commit(".mcp.json", &servers(LOOSE));

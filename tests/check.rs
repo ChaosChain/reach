@@ -190,10 +190,67 @@ fn a_weaker_rule_is_new_and_a_stronger_one_is_not() {
         (r#","deny":["Bash(* --force)"]"#, r#","deny":["Bash(git *)"]"#, 4),
         (r#","deny":["Bash(git push *)"]"#, r#","deny":["Bash(git * --force)"]"#, 4),
         (r#","deny":["Read(./.env)"]"#, r#","deny":["Bash(*)"]"#, 4),
+        // A wildcard in the middle of a command.
+        (r#","deny":["Bash(git push origin main)"]"#, r#","deny":["Bash(git push * main)"]"#, 0),
+        (r#","ask":["Bash(npm publish --access public)"]"#, r#","ask":["Bash(* publish --access public)"]"#, 0),
+        (r#","deny":["Bash(git push *)"]"#, r#","deny":["Bash(**)"]"#, 0),
+        (r#","deny":["Bash(git push main)"]"#, r#","deny":["Bash(git push * main)"]"#, 4),
+        (r#","deny":["Bash(git push * main)"]"#, r#","deny":["Bash(git push origin main)"]"#, 4),
+        (r#","deny":["Bash(git push origin *)"]"#, r#","deny":["Bash(git * *)"]"#, 0),
+        // The older rule stops a plain `git push` too.
+        (r#","deny":["Bash(git push *)"]"#, r#","deny":["Bash(git * *)"]"#, 4),
+        (r#","deny":["Bash(git *)"]"#, r#","deny":["Bash(git * *)"]"#, 4),
+        // Paths that cover more, or the same.
+        (r#","deny":["Read(./.env)"]"#, r#","deny":["Read(./.env*)"]"#, 0),
+        (r#","ask":["Read(./.env)"]"#, r#","deny":["Read(.env)"]"#, 0),
+        (r#","deny":["Read(.env)"]"#, r#","deny":["Read(**/.env)"]"#, 0),
+        (r#","deny":["Read(**/.env)"]"#, r#","deny":["Read(.env)"]"#, 0),
+        (r#","deny":["Read(./.env.production)"]"#, r#","deny":["Read(./.env.*)"]"#, 0),
+        (r#","deny":["Edit(./package.json)"]"#, r#","deny":["Edit(./*.json)"]"#, 0),
+        (r#","deny":["Read(./a.txt)","Read(.env)"]"#, r#","deny":["Read(./**)"]"#, 0),
+        (r#","deny":["Read(secrets/a/key.pem)"]"#, r#","deny":["Read(secrets/**)"]"#, 0),
+        (r#","deny":["Read(secrets/**)"]"#, r#","deny":["Read(secrets)"]"#, 0),
+        (r#","deny":["Read(a/x/y/b.txt)"]"#, r#","deny":["Read(a/**/b.*)"]"#, 0),
+        (r#","deny":["Read(~/.ssh/id_rsa)"]"#, r#","deny":["Read(~/.ssh/**)"]"#, 0),
+        // Paths that cover less, or somewhere else.
+        (r#","deny":["Read(.env)"]"#, r#","deny":["Read(./.env)"]"#, 4),
+        (r#","deny":["Read(./.env*)"]"#, r#","deny":["Read(./.env)"]"#, 4),
+        (r#","deny":["Read(secrets)"]"#, r#","deny":["Read(secrets/**)"]"#, 4),
+        (r#","deny":["Read(secrets/**)"]"#, r#","deny":["Read(secrets/*.pem)"]"#, 4),
+        (r#","deny":["Read(a/x/b.txt)"]"#, r#","deny":["Read(a/*.txt)"]"#, 4),
+        (r#","deny":["Read(a/**/b)"]"#, r#","deny":["Read(a/*/b)"]"#, 4),
+        (r#","deny":["Read(~/.env)"]"#, r#","deny":["Read(./.env*)"]"#, 4),
+        (r#","deny":["Read(//etc/hosts)"]"#, r#","deny":["Read(/etc/*)"]"#, 4),
+        (r#","deny":["Read(./.env)"]"#, r#","deny":["Read(./.en[a-z])"]"#, 4),
+        (r#","deny":["Read(./.env)"]"#, r#","deny":["Edit(./.env*)"]"#, 4),
+        (r#","deny":["Read(./.env)"]"#, r#","deny":["Read(!./.env*)"]"#, 4),
+        // An exception opens up what the rules before it in the same list covered.
+        (r#","deny":["Read(*.env)"]"#, r#","deny":["Read(*.env)","Read(!production.env)"]"#, 4),
+        (r#","ask":["Edit(*.config.js)"]"#, r#","ask":["Edit(*.config.js)","Edit(!vite.config.js)"]"#, 4),
+        (r#","deny":["Read(!production.env)","Read(*.env)"]"#, r#","deny":["Read(*.env)","Read(!production.env)"]"#, 4),
+        (r#","deny":["Read(*.env)","Read(!a.env)"]"#, r#","deny":["Read(*.env)","Read(!*.env)"]"#, 4),
+        (r#","deny":["Read(./production.env)"]"#, r#","deny":["Read(./*.env)","Read(!production.env)"]"#, 4),
+        (r#","deny":["Read(secrets/public/key)"]"#, r#","deny":["Read(secrets/*)","Read(!public)"]"#, 4),
+        (r#","deny":["Read(*.env)"]"#, r#","deny":["Read(*.env)","Read(!production.env"]"#, 4),
+        // The same exception opens more once the rule before it is another one.
+        (r#","deny":["Read(a/**)","Read(!./a*)"]"#, r#","deny":["Read(a*)","Read(!./a*)"]"#, 4),
+        (r#","deny":["Read(a/b)","Read(!a)"]"#, r#","deny":["Read(a/b)","Read(!a/b)"]"#, 4),
+        (r#","deny":["Read(.env)"]"#, r#","deny":["Read(./*)","Read(!docs)"]"#, 4),
+        (r#","deny":["Read(docs/x/a)"]"#, r#","deny":["Read(docs/**/**)"]"#, 0),
+        (r#","deny":["Read(src/docs/a)"]"#, r#","deny":["Read(docs/**/**)"]"#, 4),
+        // One that is taken away, made smaller, or opens nothing that was closed.
+        (r#","deny":["Read(*.env)","Read(!production.env)"]"#, r#","deny":["Read(*.env)"]"#, 0),
+        (r#","deny":["Read(*.env)","Read(!*.env)"]"#, r#","deny":["Read(*.env)","Read(!a.env)"]"#, 0),
+        (r#","deny":["Read(*.env)","Read(!production.env)"]"#, r#","deny":["Read(!production.env)","Read(*.env)"]"#, 0),
+        (r#","deny":["Read(*.env)"]"#, r#","deny":["Read(!production.env)","Read(*.env)"]"#, 0),
+        (r#","deny":["Read(*.env)"]"#, r#","deny":["Read(*.env)","Read(!production.env)","Read(*.env)"]"#, 0),
+        (r#","deny":["Read(./.env)"]"#, r#","deny":["Read(./.env*)","Read(!.env.example)"]"#, 0),
+        (r#","deny":["Bash(git push *)"]"#, r#","deny":["Bash(git push *)","Read(!production.env)"]"#, 0),
+        (r#","deny":["Read(*.env)"]"#, r#","deny":["Read(*.env)"],"ask":["Read(!production.env)"]"#, 0),
     ] {
         let (_h, c) = two(&[(file, &claude(before))], &[(file, &claude(after))]);
         assert_eq!(c.exit(), exit, "{before} to {after}");
-        assert_eq!(github(&c).contains("removes or edits a rule"), exit == 4, "{}", github(&c));
+        assert_eq!(github(&c).contains("removes or loosens a rule"), exit == 4, "{}", github(&c));
     }
     // A second settings file wins over the first. Without it, the first applies.
     let bypass = r#"{"permissions":{"defaultMode":"bypassPermissions"}}"#;
@@ -203,6 +260,13 @@ fn a_weaker_rule_is_new_and_a_stronger_one_is_not() {
     assert!(github(&c).contains("puts this setting in use"), "{}", github(&c));
     let (_h, c) = two(&[(file, bypass)], &[(file, bypass), (local, ask)]);
     assert_eq!(c.exit(), 0);
+    // An exception reaches only the rules in its own file.
+    let except = r#"{"permissions":{"deny":["Read(!production.env)"]}}"#;
+    let (closed, open) = (claude(r#","deny":["Read(*.env)"]"#), claude(r#","deny":["Read(*.env)","Read(!production.env)"]"#));
+    let (_h, c) = two(&[(file, &closed)], &[(file, &closed), (local, except)]);
+    assert_eq!(c.exit(), 0);
+    let (_h, c) = two(&[(file, &closed), (local, except)], &[(file, &open)]);
+    assert_eq!(c.exit(), 4);
     // The same words in another agent's file limit nothing.
     let (_h, c) = two(&[(file, &claude(r#","deny":["Bash(curl *)"]"#))], &[(file, &claude("")), (".gemini/settings.json", r#"{"permissions":{"deny":["Bash(curl *)"]}}"#)]);
     assert_eq!(c.exit(), 4);
