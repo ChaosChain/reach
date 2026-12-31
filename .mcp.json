@@ -6,7 +6,7 @@
     },
     "issues": {
       "command": "npx",
-      "args": ["-y", "@acme/issues"]
+      "args": ["-y", "@acme/issues@1.8.0"]
     }
   }
 }
