@@ -162,6 +162,20 @@ fn odd_paths_and_links_do_not_stop_it() {
     let ran = r.pull_request(&base, &[("REACH_PATH", "linked/web")]);
     assert_eq!(ran.code, Some(1), "{}", ran.out);
     assert!(ran.out.contains("::error file=linked/web/.mcp.json"), "{}", ran.out);
+    // The same, for a link that leads somewhere even in the older version.
+    let r2 = Repo::new();
+    std::os::unix::fs::symlink(".", r2.dir().join("linked")).unwrap();
+    let base2 = r2.saved();
+    r2.git(&["checkout", "-q", "-b", "change"]);
+    std::fs::remove_file(r2.dir().join("linked")).unwrap();
+    r2.commit("linked/.mcp.json", &servers(PINNED));
+    let ran = r2.pull_request(&base2, &[("REACH_PATH", "linked")]);
+    assert_eq!(ran.code, Some(0), "{}", ran.out);
+    r2.git(&["checkout", "-q", "change"]);
+    r2.commit("linked/.mcp.json", &servers(LOOSE));
+    let ran = r2.pull_request(&base2, &[("REACH_PATH", "linked")]);
+    assert_eq!(ran.code, Some(1), "{}", ran.out);
+    assert!(ran.out.contains("::error file=linked/.mcp.json"), "{}", ran.out);
     // The change removes the folder.
     r.git(&["checkout", "-q", "change"]);
     std::fs::remove_dir_all(r.dir().join("apps")).unwrap();

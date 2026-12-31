@@ -121,8 +121,13 @@ if [[ -n $older ]]; then
       g cat-file blob "$object" >"$to"
     fi
   done <"$work/then"
-  old=$work/older/$path
-  [[ -d $old ]] || { old=$work/none && mkdir "$old"; }
+  # A folder that was missing or reached through a link has no older version.
+  old=$work/older
+  IFS=/ read -ra parts <<<"$path"
+  for part in "${parts[@]}"; do
+    old=$old/$part
+    [[ -d $old && ! -L $old ]] || { old=$work/none && mkdir "$old" && break; }
+  done
   compare=(--base "$old")
 fi
 
