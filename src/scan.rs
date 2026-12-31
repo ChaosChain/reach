@@ -80,6 +80,10 @@ struct Rows {
     servers: Vec<Server>,
     settings: Vec<Setting>,
     credentials: Vec<Credential>,
+    /// OpenCode tools that one file switches off (with their row) or on, and
+    /// how much say that file has.
+    opencode_off: Vec<(String, String, u8)>,
+    opencode_on: Vec<(String, u8)>,
 }
 
 impl Rows {
@@ -122,6 +126,9 @@ impl Rows {
             None => return Ok(()),
             Some(v) => v.as_object().ok_or(Reason::UnexpectedShape)?,
         };
+        // A file nearer to the project has more say.
+        let say = u8::from(scope == Scope::Workspace) + u8::from(source.starts_with("opencode.workspace_dir"));
+        let mut on = vec![];
         let mut entries: Vec<(&str, Value)> = Vec::new();
         let mut seen = std::collections::BTreeSet::new();
 
@@ -146,6 +153,9 @@ impl Rows {
             validate_server_flags(v)?;
             // Legacy v1 allows `{ "enabled": bool }` overrides that only toggle an existing server.
             if v.as_object().is_some_and(|o| o.len() == 1 && o.get("enabled").is_some_and(Value::is_boolean)) {
+                if v["enabled"] == true {
+                    on.push((label.clone(), say));
+                }
                 continue;
             }
             if !seen.insert(label.as_str()) {
@@ -158,9 +168,22 @@ impl Rows {
             return Err(Reason::ScanLimitReached);
         }
         for (i, (label, v)) in entries.into_iter().enumerate() {
-            self.servers.push(servers::read(Family::Opencode, source, scope, label, i, &v));
+            self.server(Family::Opencode, source, scope, label, i, &v);
+            if let Some(row) = self.servers.last().filter(|s| !s.enabled) {
+                self.opencode_off.push((label.to_string(), row.id.clone(), say));
+            }
         }
+        self.opencode_on.append(&mut on);
         Ok(())
+    }
+
+    /// Once every file is read: a tool switched off in one can be on in another.
+    fn switch_on_opencode(&mut self) {
+        for (label, id, say) in &self.opencode_off {
+            if self.opencode_on.iter().any(|(l, s)| l == label && s >= say) {
+                self.servers.iter_mut().filter(|s| s.id == *id).for_each(|s| s.enabled = true);
+            }
+        }
     }
 
     fn setting(&mut self, s: &Source, profile: Option<&str>, key: &str, value: &str) {
@@ -453,6 +476,7 @@ pub fn scan_with_raw(o: &Options) -> (Snapshot, Raw) {
         rows.cover(&format!("{}.location", name_of(family)), None, Scope::User, format!("the folder set in {var}"), Status::Unavailable, Some(Reason::LocationOverride));
     }
 
+    rows.switch_on_opencode();
     if !o.folder_only {
         credentials(o, &reader, &mut rows);
     }

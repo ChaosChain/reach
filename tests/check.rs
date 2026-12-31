@@ -97,6 +97,7 @@ fn an_old_problem_stays_old_in_every_file() {
         let text = match s.shape {
             Shape::McpServers | Shape::GeminiSettings => servers(LOOSE),
             Shape::VsCode => format!("{{\"servers\":{{{LOOSE}}}}}"),
+            Shape::Opencode => r#"{"mcp":{"issues":{"type":"local","command":["npx","-y","@acme/issues"]}}}"#.into(),
             Shape::ClaudeSettings => r#"{"permissions":{"allow":["Bash"]}}"#.into(),
             Shape::CodexToml => "[mcp_servers.issues]\ncommand = \"npx\"\nargs = [\"@acme/issues\"]\n".into(),
             Shape::ClaudeState | Shape::VsCodeSettings => continue,
@@ -106,6 +107,27 @@ fn an_old_problem_stays_old_in_every_file() {
         assert_eq!(c.exit(), 4, "{file}");
         let (_h, c) = two(&[(file, &text)], &[(file, &text)]);
         assert_eq!((c.exit(), c.already_there), (0, 1), "{file}");
+    }
+}
+
+#[test]
+fn an_opencode_tool_switched_on_from_another_file_is_new() {
+    let tool = |on: bool| format!(r#"{{"mcp":{{"issues":{{"type":"local","command":["npx","-y","@acme/issues"],"enabled":{on}}}}}}}"#);
+    let only = |on: bool| format!(r#"{{"mcp":{{"issues":{{"enabled":{on}}}}}}}"#);
+    let [off, on, other, still] = [tool(false), only(true), only(true).replace("issues", "other"), only(false)];
+    let [off, on, other, still] = [&off, &on, &other, &still].map(String::as_str);
+    let (root, inner) = ("opencode.json", ".opencode/opencode.json");
+    for (before, after, exit) in [
+        (vec![(root, off)], vec![(root, off), (inner, on)], 4),
+        (vec![(root, off)], vec![(root, off), ("opencode.jsonc", on)], 4),
+        (vec![(root, off), (inner, on)], vec![(root, off), (inner, on)], 0),
+        (vec![(root, off)], vec![(root, off), (inner, still)], 0),
+        (vec![(root, off)], vec![(root, off), (inner, other)], 0),
+        // The inner folder has the last word, so it stays off.
+        (vec![(inner, off)], vec![(inner, off), (root, on)], 0),
+    ] {
+        let (_h, c) = two(&before, &after);
+        assert_eq!(c.exit(), exit, "{before:?} to {after:?}");
     }
 }
 
