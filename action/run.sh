@@ -85,13 +85,14 @@ done >"$work/wanted"
 LC_ALL=C awk '{ print; n = split($0, p, "/"); at = ""; for (i = 1; i < n; i++) { at = at p[i]; if (!(at in seen)) print at; seen[at]; at = at "/" } }' "$work/wanted" >"$work/known"
 
 # Those files in one commit, in any mix of capitals, and any link or submodule
-# on the way to them. One line each: mode, type, object, tab, path.
+# on the way to them. One line each: mode, type, object, tab, path. Another list
+# can be named.
 in_commit() {
   LC_ALL=C awk '
     NR == FNR { file[tolower($0)]; n = split(tolower($0), p, "/"); at = ""; for (i = 1; i < n; i++) { at = at p[i]; folder[at]; at = at "/" } next }
     { name = tolower(substr($0, index($0, "\t") + 1)) }
     name in file && $1 !~ /^040000/ || name in folder && $1 ~ /^1[26]0000/
-  ' "$work/wanted" -
+  ' "${1:-$work/wanted}" -
 }
 
 older=${REACH_BASE:-}
@@ -146,7 +147,20 @@ fi
 
 if [[ ! -d $path ]]; then
   if [[ -n $older && $(g cat-file -t "$older:$path" 2>/dev/null) == tree ]]; then
-    # A folder renamed only in capitals is still the same one on a Mac.
+    # A folder renamed only in capitals is still the same one on a Mac. The
+    # tools here know capitals only from A to Z, so any other letters count as
+    # the same.
+    if [[ ! -s $work/now ]]; then
+      alike() { LC_ALL=C tr -s '\200-\377' '?'; }
+      git ls-tree -r -t -z HEAD | listed >"$work/all"
+      alike <"$work/all" >"$work/all-alike"
+      alike <"$work/wanted" >"$work/wanted-alike"
+      in_commit "$work/wanted-alike" <"$work/all-alike" >"$work/found"
+      if IFS= read -r line <"$work/found"; then
+        at=$(grep -nxF -m 1 -- "$line" "$work/all-alike")
+        sed -n "${at%%:*}p" "$work/all" >"$work/now"
+      fi
+    fi
     if [[ -s $work/now ]]; then
       IFS= read -r line <"$work/now"
       name=${line#*$'\t'}

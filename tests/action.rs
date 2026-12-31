@@ -51,6 +51,17 @@ impl Repo {
         self.git(&["merge", "-q", "--no-ff", "-m", "merge", "change"]);
         self.action(event_base, more)
     }
+    /// The same for a change made on top of main, in an empty folder: Git can't
+    /// switch between two names that a disk takes for one.
+    fn pull_request_checked_out_new(&self, event_base: &str, more: &[(&str, &str)]) -> Ran {
+        let merged = self.git(&["commit-tree", "change^{tree}", "-p", "main", "-p", "change", "-m", "merge"]);
+        for e in std::fs::read_dir(self.dir()).unwrap().map(Result::unwrap).filter(|e| e.file_name() != ".git") {
+            if e.file_type().unwrap().is_dir() { std::fs::remove_dir_all(e.path()).unwrap() } else { std::fs::remove_file(e.path()).unwrap() }
+        }
+        self.git(&["update-ref", "--no-deref", "HEAD", &merged]);
+        self.git(&["reset", "-q", "--hard"]);
+        self.action(event_base, more)
+    }
     fn action(&self, event_base: &str, more: &[(&str, &str)]) -> Ran {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
         let summary = self.h.0.join("summary.md");
@@ -277,24 +288,31 @@ fn a_name_in_other_capitals_is_checked_or_named() {
 
 #[test]
 fn a_folder_renamed_only_in_capitals_is_not_gone() {
-    let r = Repo::new();
-    let base = r.commit("apps/client/.mcp.json", &servers(PINNED));
-    r.git(&["checkout", "-q", "-b", "change"]);
-    r.git(&["mv", "apps/client", "apps/moving"]);
-    r.git(&["mv", "apps/moving", "apps/Client"]);
-    r.commit("apps/Client/.mcp.json", &servers(LOOSE));
-    let path = [("REACH_PATH", "apps/client")];
-    let ran = r.pull_request(&base, &path);
-    assert_eq!(ran.code, Some(1), "{}", ran.out);
-    // On a disk that ignores capitals, it's still the same folder.
-    let same = r.dir().join("apps/client").exists();
-    assert!(ran.out.contains(if same { "can change version" } else { "has apps/Client/.mcp.json" }), "{}", ran.out);
-    // One that is really gone has nothing to check.
-    r.git(&["checkout", "-q", "change"]);
-    r.git(&["mv", "apps/Client", "apps/other"]);
-    r.saved();
-    let ran = r.pull_request(&base, &path);
-    assert!(ran.code == Some(0) && ran.out.contains("removes apps/client"), "{}", ran.out);
+    for (old, new) in [("apps/client", "apps/Client"), ("apps/été", "apps/ÉTÉ"), ("Код/β", "код/Β")] {
+        let r = Repo::new();
+        let base = r.commit(&format!("{old}/.mcp.json"), &servers(PINNED));
+        r.git(&["checkout", "-q", "-b", "change"]);
+        // In two steps, since a disk that ignores capitals has only one of them.
+        r.git(&["mv", old, "moving"]);
+        r.saved();
+        std::fs::create_dir_all(r.dir().join(new).parent().unwrap()).unwrap();
+        r.git(&["mv", "moving", new]);
+        r.commit(&format!("{new}/.mcp.json"), &servers(LOOSE));
+        r.git(&["checkout", "-q", "--detach"]);
+        let path = [("REACH_PATH", old)];
+        let ran = r.pull_request_checked_out_new(&base, &path);
+        assert_eq!(ran.code, Some(1), "{old}: {}", ran.out);
+        // On a disk that ignores capitals, it's still the same folder.
+        let same = r.dir().join(old).exists();
+        let says = if same { "can change version".into() } else { format!("has {new}/.mcp.json") };
+        assert!(ran.out.contains(&says), "{old}: {}", ran.out);
+        // One that is really gone has nothing to check.
+        r.git(&["mv", new, "other"]);
+        let gone = r.saved();
+        r.git(&["branch", "-f", "change", &gone]);
+        let ran = r.pull_request_checked_out_new(&base, &path);
+        assert!(ran.code == Some(0) && ran.out.contains(&format!("removes {old}")), "{old}: {}", ran.out);
+    }
 }
 
 #[test]

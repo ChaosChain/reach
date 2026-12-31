@@ -397,6 +397,13 @@ const DENO_FLAGS: [&str; 20] = [
 const DENO_LOADS: [&str; 7] = ["-c", "--config", "--import-map", "--importmap", "--preload", "--import", "--require"];
 /// Options whose value names something Deno may use, not something it loads.
 const DENO_NAMES: [&str; 7] = ["--allow-", "--deny-", "--ignore-", "--reload", "-r", "--location", "--unsafely-"];
+/// Whether an option here loads code from elsewhere. `run` can be left out.
+fn deno_loads(args: &[String]) -> bool {
+    (0..args.len()).any(|i| {
+        let (name, value) = args[i].split_once('=').map_or((args[i].as_str(), args.get(i + 1).map(String::as_str)), |(n, v)| (n, Some(v)));
+        DENO_LOADS.contains(&name) && value.is_some_and(|v| v.split(',').any(remote) || any_reference().is_match(v))
+    })
+}
 /// Deno starts a file on this computer, or a package written `npm:name@version/path`.
 fn deno(base: &str, args: &[String]) -> Start {
     let (mut only_packages, mut chosen) = (base == "dx", base == "dx");
@@ -421,8 +428,7 @@ fn deno(base: &str, args: &[String]) -> Start {
             known &= inline.is_some() || valued || short || plain || DENO_FLAGS.contains(&name);
             let value = inline.or_else(|| args.get(i).filter(|_| valued).map(String::as_str));
             i += usize::from(valued && inline.is_none());
-            let reads = |v: &str| v.split(',').any(remote) || (DENO_LOADS.contains(&name) && any_reference().is_match(v));
-            loads |= !DENO_NAMES.iter().any(|n| name.starts_with(n)) && value.is_some_and(reads);
+            loads |= !DENO_NAMES.iter().any(|n| name.starts_with(n)) && value.is_some_and(|v| v.split(',').any(remote));
             continue;
         }
         match a {
@@ -434,7 +440,7 @@ fn deno(base: &str, args: &[String]) -> Start {
     };
     let rest = &args[i..];
     // After an option Reach doesn't know, a later word may be what starts.
-    if loads || (!known && rest.iter().any(|a| remote(a))) {
+    if loads || deno_loads(&args[..i]) || (!known && rest.iter().any(|a| remote(a))) {
         return UNKNOWN;
     }
     if let ("npm", name) = (specifier(target).0.as_str(), specifier(target).1) {
@@ -546,7 +552,7 @@ fn launches(a: &[String]) -> bool {
         "pnpm" | "yarn" => next(&["dlx"]),
         "bun" | "npm" => next(&["x", "exec"]),
         // What its options load counts too, so they're read as they are for Deno itself.
-        base @ ("deno" | "dx") => a.iter().any(|w| remote(w)) || ((base == "dx" && a.len() > 1 || next(&["run", "serve", "watch", "x"])) && deno(base, &a[1..]).runs != Runs::Program),
+        base @ ("deno" | "dx") => a.iter().any(|w| remote(w)) || deno_loads(a) || ((base == "dx" && a.len() > 1 || next(&["run", "serve", "watch", "x", "eval"])) && deno(base, &a[1..]).runs != Runs::Program),
         _ => false,
     }
 }
