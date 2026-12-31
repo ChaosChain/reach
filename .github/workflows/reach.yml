@@ -1,0 +1,11 @@
+# .github/workflows/reach.yml
+name: Reach
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  reach:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ChaosChain/reach@v0.3.0
