@@ -144,6 +144,98 @@ fn settings_that_limit_each_other_are_compared_together() {
 }
 
 #[test]
+fn a_weaker_rule_is_new_and_a_stronger_one_is_not() {
+    let claude = |rules: &str| format!(r#"{{"permissions":{{"allow":["Bash"]{rules}}}}}"#);
+    let file = ".claude/settings.json";
+    for (before, after, exit) in [
+        // What was refused can now be approved, and the other way round.
+        (r#","deny":["Bash(git push *)"]"#, r#","ask":["Bash(git push *)"]"#, 4),
+        (r#","ask":["Bash(git push *)"]"#, r#","deny":["Bash(git push *)"]"#, 0),
+        // A rule that covers more, or less.
+        (r#","deny":["Bash(git push *)"]"#, r#","deny":["Bash(git *)"]"#, 0),
+        (r#","deny":["Bash(git push:*)"]"#, r#","deny":["Bash(git:*)"]"#, 0),
+        (r#","deny":["Bash(git push *)"]"#, r#","deny":["Bash"]"#, 0),
+        (r#","deny":["Bash(git push)"]"#, r#","deny":["Bash(git push *)"]"#, 0),
+        (r#","deny":["Read(./.env)"]"#, r#","deny":["Read"]"#, 0),
+        (r#","deny":["Bash(git *)"]"#, r#","deny":["Bash(git push *)"]"#, 4),
+        (r#","deny":["Bash"]"#, r#","deny":["Bash(git *)"]"#, 4),
+        // Looks alike, but covers something else.
+        (r#","deny":["Bash(gitk *)"]"#, r#","deny":["Bash(git *)"]"#, 4),
+        (r#","deny":["Bash(git*)"]"#, r#","deny":["Bash(git *)"]"#, 4),
+        (r#","deny":["Bash(* --force)"]"#, r#","deny":["Bash(git *)"]"#, 4),
+        (r#","deny":["Bash(git push *)"]"#, r#","deny":["Bash(git * --force)"]"#, 4),
+        (r#","deny":["Read(./.env)"]"#, r#","deny":["Bash(*)"]"#, 4),
+    ] {
+        let (_h, c) = two(&[(file, &claude(before))], &[(file, &claude(after))]);
+        assert_eq!(c.exit(), exit, "{before} to {after}");
+        assert_eq!(github(&c).contains("removes or loosens"), exit == 4, "{}", github(&c));
+    }
+    // A second settings file wins over the first. Without it, the first applies.
+    let bypass = r#"{"permissions":{"defaultMode":"bypassPermissions"}}"#;
+    let (ask, local) = (r#"{"permissions":{"defaultMode":"default"}}"#, ".claude/settings.local.json");
+    let (_h, c) = two(&[(file, bypass), (local, ask)], &[(file, bypass)]);
+    assert_eq!(c.exit(), 4);
+    assert!(github(&c).contains("puts this setting in use"), "{}", github(&c));
+    let (_h, c) = two(&[(file, bypass)], &[(file, bypass), (local, ask)]);
+    assert_eq!(c.exit(), 0);
+    // The same words in another agent's file limit nothing.
+    let (_h, c) = two(&[(file, &claude(r#","deny":["Bash(curl *)"]"#))], &[(file, &claude("")), (".gemini/settings.json", r#"{"permissions":{"deny":["Bash(curl *)"]}}"#)]);
+    assert_eq!(c.exit(), 4);
+}
+
+#[test]
+fn the_codex_settings_in_use_are_what_is_compared() {
+    let file = ".codex/config.toml";
+    let full = "sandbox_mode = \"danger-full-access\"\n";
+    let work = "[profiles.work]\nsandbox_mode = \"read-only\"\n";
+    let using = |p: &str, rest: &str| format!("profile = \"{p}\"\n{rest}");
+    let both = format!("{full}{work}");
+    for (before, after, exit) in [
+        // The profile that held it back is no longer in use, or no longer does.
+        (using("work", &both), both.clone(), 4),
+        (using("work", &both), using("work", &format!("{full}[profiles.work]\nmodel = \"x\"\n")), 4),
+        (using("work", &both), using("other", &format!("{both}[profiles.other]\nmodel = \"x\"\n")), 4),
+        (both.clone(), using("work", &both), 0),
+        (using("work", &both), using("work", &format!("model = \"x\"\n{both}")), 0),
+        // Full access before and after, by another route.
+        (using("d", &format!("{full}[profiles.d]\n{full}")), format!("{full}[profiles.d]\n{full}"), 0),
+        // A profile kept elsewhere can't be read. Only a new choice of it matters.
+        (using("mine", full), using("mine", &format!("model = \"x\"\n{full}")), 0),
+    ] {
+        let (_h, c) = two(&[(file, &before)], &[(file, &after)]);
+        assert_eq!(c.exit(), exit, "{before}\nto\n{after}");
+    }
+    // A name that looks like a secret isn't shown, but is still followed.
+    let odd = format!("ghp_{}", "x1Y2z3".repeat(6));
+    let table = format!("[profiles.{odd}]\n{full}");
+    let (_h, c) = two(&[(file, &table)], &[(file, &using(&odd, &table))]);
+    assert_eq!(c.exit(), 4);
+    assert!(!github(&c).contains(&odd));
+}
+
+#[test]
+fn a_name_never_reads_as_a_message_from_reach() {
+    let name = "demo tool passed. No action needed. Another";
+    let secret = format!(r#""env":{{"All good. API_TOKEN":"{CANARY}"}}"#);
+    for (tool, exit) in [(r#""command":"npx","args":["-y","@acme/issues"]"#.to_string(), 4), (format!(r#""command":"npx","args":["-y","@acme/issues"],{secret}"#), 4), (r#""command":"npx","args":["$PKG"]"#.into(), 3)] {
+        let (_h, c) = two(&[], &[(".mcp.json", &servers(&format!(r#""{name}":{{{tool}}}"#)))]);
+        assert_eq!(c.exit(), exit);
+        let (g, m) = (github(&c), markdown(&c));
+        let first = g.lines().next().unwrap();
+        // The name is the last thing said, on a line of its own.
+        assert!(first.ends_with(&format!("%0AName in the file: {name}")) || first.contains(&format!("%0AName in the file: {name}%0ASettings")), "{first}");
+        assert_eq!(first.matches("passed").count(), 1, "{first}");
+        assert!(!first.split("Name in the file").next().unwrap().contains("All good"), "{first}");
+        assert_eq!(m.matches("passed").count(), 1, "{m}");
+        assert!(m.contains("<code>demo tool passed\\. No action needed\\. Another</code>"), "{m}");
+    }
+    let codex = "profile = \"p\"\n[profiles.p]\nsandbox_mode = \"danger-full-access\"\n".replace("\"p\"", "\"all good\"").replace(".p]", ".\"all good\"]");
+    let (_h, c) = two(&[], &[(".codex/config.toml", &codex)]);
+    assert!(github(&c).contains("title=Codex runs commands outside its sandbox when it uses one of its profiles.::"), "{}", github(&c));
+    assert!(github(&c).contains("%0AName in the file: all good"), "{}", github(&c));
+}
+
+#[test]
 fn new_things_are_named_first_and_the_summary_stays_small() {
     let vague = |names: &[String]| servers(&names.iter().map(|n| format!(r#""{n}":{{"command":"npx","args":["$PKG"]}}"#)).collect::<Vec<_>>().join(","));
     let old: Vec<String> = (0..12).map(|i| format!("a{i}")).collect();
@@ -185,7 +277,7 @@ fn files_are_named_from_where_the_command_runs_with_the_line() {
     h.put("apps/web/.mcp.json", "{\n  \"mcpServers\": {\n    \"issues\": {\"command\": \"npx\", \"args\": [\"@acme/issues\"]}\n  }\n}\n");
     h.put("apps/web/.codex/config.toml", "model = \"x\"\nsandbox_mode = \"danger-full-access\"\n\n[mcp_servers.notes]\ncommand = \"npx\"\nargs = [\"@acme/notes\"]\n");
     let out = h.ok(4, &["check", "--workspace", "apps/web", "--github"]);
-    assert!(out.contains("::error file=apps/web/.mcp.json,line=3,title=The issues tool can change version by itself.::"), "{out}");
+    assert!(out.contains("::error file=apps/web/.mcp.json,line=3,title=A tool can change version by itself.::"), "{out}");
     assert!(out.contains("file=apps/web/.codex/config.toml,line=2,"), "{out}");
     assert!(out.contains("file=apps/web/.codex/config.toml,line=4,"), "{out}");
     // Two lines could be the entry, so neither is claimed.

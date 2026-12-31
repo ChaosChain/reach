@@ -371,6 +371,41 @@ fn packages(runs: Runs, o: &Options, args: &[String], read: fn(&str) -> Spec) ->
     Start { runs, package, pin, bridge }
 }
 
+/// A package named the way Deno names one.
+fn fetched(s: &str) -> bool {
+    s.starts_with("npm:") || s.starts_with("jsr:")
+}
+const DENO_VALUED: [&str; 11] = ["-c", "--config", "--import-map", "--cert", "--location", "--seed", "--ext", "--preload", "--require", "--conditions", "--watch-exclude"];
+/// Deno starts a file on this computer, or a package written `npm:name@version/path`.
+fn deno(base: &str, args: &[String]) -> Start {
+    let first = args.first().map(String::as_str).unwrap_or_default();
+    let (only_packages, args) = match first {
+        _ if base == "dx" => (true, args),
+        "x" => (true, &args[1..]),
+        "run" | "serve" => (false, &args[1..]),
+        _ => (false, args),
+    };
+    let mut i = 0;
+    while let Some(a) = args.get(i).filter(|a| a.starts_with('-')) {
+        i += if DENO_VALUED.contains(&a.as_str()) { 2 } else { 1 };
+    }
+    let Some(target) = args.get(i) else { return UNKNOWN };
+    // An option can load a package too.
+    if args[..i].iter().any(|a| fetched(a) || a.split_once('=').is_some_and(|(_, v)| v.split(',').any(fetched))) {
+        return UNKNOWN;
+    }
+    if let Some(name) = target.strip_prefix("npm:") {
+        let name = name.trim_start_matches('/');
+        let scope = if name.starts_with('@') { name.find('/').map_or(0, |n| n + 1) } else { 0 };
+        let end = name[scope..].find('/').map_or(name.len(), |n| scope + n);
+        let mut line = vec![name[..end].to_string()];
+        line.extend_from_slice(&args[i + 1..]);
+        return packages(Runs::Npm, &NPM, &line, npm);
+    }
+    // A package after an option Reach doesn't know may still be what starts.
+    if only_packages || target.contains("://") || any_reference().is_match(target) || args[i..].iter().any(|a| fetched(a)) { UNKNOWN } else { PROGRAM }
+}
+
 const DOCKER: Options = Options {
     main: &[],
     extra: &[],
@@ -468,6 +503,7 @@ fn launches(a: &[String]) -> bool {
         "docker" | "podman" | "pipx" | "uv" => next(&["run"]),
         "pnpm" | "yarn" => next(&["dlx"]),
         "bun" | "npm" => next(&["x", "exec"]),
+        "deno" | "dx" => a.iter().any(|w| fetched(w)),
         _ => false,
     }
 }
@@ -530,6 +566,7 @@ fn start(command: &str, args: &[String], depth: u8) -> Start {
             Some(_) => PROGRAM,
             None => UNKNOWN,
         },
+        "deno" | "dx" => deno(base, args),
         "uvx" => packages(Runs::Pypi, &PY, args, pypi),
         "pipx" | "uv" => match after(&PY) {
             Some(a) if base == "pipx" && word(a, 0) == "run" => packages(Runs::Pypi, &PY, &a[1..], pypi),

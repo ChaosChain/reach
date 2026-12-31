@@ -89,7 +89,7 @@ fn a_new_problem_fails_the_pull_request_and_an_old_one_does_not() {
     r.commit(".mcp.json", &servers(LOOSE));
     let ran = r.pull_request(&base, &[]);
     assert_eq!(ran.code, Some(1), "{}", ran.out);
-    assert!(ran.out.contains("::error file=.mcp.json,line=1,title=The issues tool can change version by itself."), "{}", ran.out);
+    assert!(ran.out.contains("::error file=.mcp.json,line=1,title=A tool can change version by itself."), "{}", ran.out);
     assert!(ran.summary.contains("Reach found 1 thing to look at"), "{}", ran.summary);
     let ran = r.pull_request(&base, &[("REACH_FAIL", "false")]);
     assert_eq!(ran.code, Some(0));
@@ -104,6 +104,24 @@ fn a_new_problem_fails_the_pull_request_and_an_old_one_does_not() {
     assert_eq!(ran.code, Some(0), "{}", ran.out);
     assert!(ran.out.contains("Reach flagged nothing in this change."), "{}", ran.out);
     assert!(ran.summary.contains("already there before this change"));
+}
+
+#[test]
+fn a_folder_with_any_name_is_compared() {
+    for folder in ["packages/my\"app", "a\\b", "tab\there", "new\nline", "packages/é app", "end\t"] {
+        let r = Repo::new();
+        let file = format!("{folder}/.mcp.json");
+        let base = r.commit(&file, &servers(LOOSE));
+        r.git(&["checkout", "-q", "-b", "change"]);
+        r.commit("README.md", "Hello again\n");
+        let ran = r.pull_request(&base, &[("REACH_PATH", folder)]);
+        assert_eq!(ran.code, Some(0), "{folder:?} {}", ran.out);
+        assert!(ran.summary.contains("already there before this change"), "{folder:?} {}", ran.summary);
+        r.git(&["checkout", "-q", "change"]);
+        r.commit(&file, &servers(&LOOSE.replace("@acme", "@other")));
+        let ran = r.pull_request(&base, &[("REACH_PATH", folder)]);
+        assert_eq!(ran.code, Some(1), "{folder:?} {}", ran.out);
+    }
 }
 
 #[test]

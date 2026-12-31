@@ -68,18 +68,23 @@ mkdir "$work/home"
 unset REACH_TOKEN
 git() { HOME=$work/home GIT_TERMINAL_PROMPT=0 command git "$@"; }
 
+# The lists below have one name on each line, so a line break inside a name is
+# kept as this mark.
+mark=$'\001' break=$'\n'
+listed() { LC_ALL=C tr '\n\000' '\001\n'; }
+
 # Every settings file Reach reads in a project, from Reach's own list.
 "$reach" scope --json | sed -n 's|^ *"location": "<workspace>/\([^ ,]*\)",*$|\1|p' | while IFS= read -r file; do
-  if [[ $path == . ]]; then echo "$file"; else echo "$path/$file"; fi
+  if [[ $path == . ]]; then printf '%s\n' "$file"; else printf '%s\n' "${path//$break/$mark}/$file"; fi
 done >"$work/wanted"
 [[ -s $work/wanted ]] || quit "Reach didn’t list the files it reads."
 
 # Those files in one commit, in any mix of capitals, and any link or submodule
 # on the way to them. One line each: mode, type, object, tab, path.
 in_commit() {
-  awk -F '\t' '
+  LC_ALL=C awk '
     NR == FNR { file[tolower($0)]; n = split(tolower($0), p, "/"); at = ""; for (i = 1; i < n; i++) { at = at p[i]; folder[at]; at = at "/" } next }
-    { name = tolower($2) }
+    { name = tolower(substr($0, index($0, "\t") + 1)) }
     name in file && $1 !~ /^040000/ || name in folder && $1 ~ /^1[26]0000/
   ' "$work/wanted" -
 }
@@ -88,7 +93,7 @@ older=${REACH_BASE:-}
 : >"$work/then"
 : >"$work/now"
 if git rev-parse --git-dir >/dev/null 2>&1; then
-  if [[ -z $(git rev-parse --show-prefix) ]]; then git -c core.quotepath=off ls-tree -r -t HEAD | in_commit >"$work/now"; fi
+  if [[ -z $(git rev-parse --show-prefix) ]]; then git ls-tree -r -t -z HEAD | listed | in_commit >"$work/now"; fi
 fi
 compare=()
 if [[ -n $older ]]; then
@@ -107,13 +112,15 @@ if [[ -n $older ]]; then
   # Commits and folder lists only. The few settings files are read below.
   g fetch -q --depth=1 --no-tags --filter=blob:none origin "$older" ||
     quit "The older version couldn’t be read. The job needs “contents: read”."
-  g -c core.quotepath=off ls-tree -r -t "$older" | in_commit >"$work/then"
+  g ls-tree -r -t -z "$older" | listed | in_commit >"$work/then"
   mkdir "$work/older"
-  while IFS=$'\t' read -r entry name; do
-    read -r mode _ object <<<"$entry"
+  while IFS= read -r line; do
+    read -r mode _ object <<<"${line%%$'\t'*}"
+    name=${line#*$'\t'}
+    name=${name//$mark/$break}
     to=$work/older/$name
     [[ $mode != 160000 ]] || continue
-    mkdir -p "$(dirname "$to")"
+    mkdir -p "${to%/*}"
     # Kept as a link, which Reach reports and doesn't follow.
     if [[ $mode == 120000 ]]; then
       [[ -e $to || -L $to ]] || ln -s -- "$(g cat-file blob "$object")" "$to"
@@ -123,9 +130,10 @@ if [[ -n $older ]]; then
   done <"$work/then"
   # A folder that was missing or reached through a link has no older version.
   old=$work/older
-  IFS=/ read -ra parts <<<"$path"
-  for part in "${parts[@]}"; do
-    old=$old/$part
+  left=$path/
+  while [[ -n $left ]]; do
+    old=$old/${left%%/*}
+    left=${left#*/}
     [[ -d $old && ! -L $old ]] || { old=$work/none && mkdir "$old" && break; }
   done
   compare=(--base "$old")
@@ -143,19 +151,21 @@ fi
 # On a Mac those names are the real settings files; on Linux nothing opens them.
 apart=0
 : >"$work/apart"
-while IFS=$'\t' read -r entry name; do
+while IFS= read -r line; do
+  entry=${line%%$'\t'*} name=${line#*$'\t'}
   if [[ $entry == 160000* ]]; then
     why="It’s a submodule, and Reach reads only this repository."
   elif grep -qxF -- "$name" "$work/wanted" || [[ $entry == 120000* ]]; then
     continue
-  elif exact=$(grep -ixF -- "$name" "$work/wanted" | head -1) && [[ -e $exact ]]; then
+  elif exact=$(grep -ixF -- "$name" "$work/wanted" | head -1) && [[ -e ${exact//$mark/$break} ]]; then
     continue
   else
     why="Its name differs from $exact only in capitals. On a Mac, agents read it."
   fi
   level=warning
-  if [[ -z $older ]] || ! grep -qxF -- "$entry"$'\t'"$name" "$work/then"; then level=error apart=1; fi
-  at=$(escape "$name")
+  if [[ -z $older ]] || ! grep -qxF -- "$line" "$work/then"; then level=error apart=1; fi
+  at=$(escape "${name//$mark/$break}")
+  why=${why//$mark/ }
   at=${at//:/%3A}
   echo "::$level file=${at//,/%2C},title=Reach couldn’t check this::$(escape "$why")" >>"$work/apart"
 done <"$work/now"

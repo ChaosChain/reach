@@ -203,7 +203,7 @@ impl Rows {
 }
 
 /// The name, or a numbered stand-in when it looks like a secret.
-fn kept(name: &str, i: usize) -> String {
+pub(crate) fn kept(name: &str, i: usize) -> String {
     servers::label(name).filter(|n| !n.contains(WITHHELD)).unwrap_or_else(|| format!("{WITHHELD} {}]", i + 1))
 }
 
@@ -215,7 +215,7 @@ fn known<'a>(v: &Value, set: &[&'a str]) -> &'a str {
 }
 
 /// `Bash`, `Bash(*)` and the like: no limit on the command.
-fn every_command(rule: &str) -> bool {
+pub(crate) fn every_command(rule: &str) -> bool {
     let rule = rule.trim();
     rule == "Bash" || rule.strip_prefix("Bash(").and_then(|r| r.strip_suffix(')')).is_some_and(|r| matches!(r.trim(), "" | "*" | ":*" | "*:*" | "**"))
 }

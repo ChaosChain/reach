@@ -3,16 +3,18 @@
 use crate::model::*;
 use crate::read::Reader;
 use crate::rules::{reading_order, Item};
-use crate::scan::{scan_with_raw, Options, Raw};
+use crate::scan::{every_command, kept, scan_with_raw, Options, Raw};
 use crate::words::{self, count, plain_path};
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Serialize)]
 pub struct Problem {
     pub id: String,
     pub agent: &'static str,
+    /// The tool or profile, as the file names it.
+    pub name: Option<String>,
     pub file: String,
     /// Where the entry starts, when only one line can be it.
     pub line: Option<usize>,
@@ -22,11 +24,16 @@ pub struct Problem {
     pub change: String,
     pub limit: String,
     pub findings: Vec<Finding>,
+    /// The settings that hold a secret.
+    #[serde(skip)]
+    secret_in: String,
 }
 
 /// Something Reach couldn't check or judge.
 #[derive(Debug, Serialize)]
 pub struct Unfinished {
+    /// The tool or profile, as the file names it.
+    pub name: Option<String>,
     pub file: String,
     pub what: String,
     pub why: String,
@@ -71,25 +78,60 @@ impl<'a> Version<'a> {
 
     /// The value in the file behind one stored setting.
     fn value(&self, s: &Setting) -> Option<&Value> {
-        let file = self.raw.files.get(&s.source)?;
-        let table = match &s.profile {
-            Some(p) => file.get("profiles")?.get(p)?.as_object()?,
-            None => file,
+        self.at(&s.source, s.profile.as_deref(), &s.key)
+    }
+
+    /// One Codex profile, by the name Reach keeps for it.
+    fn profile(&self, source: &str, name: &str) -> Option<&Map<String, Value>> {
+        let all = self.raw.files.get(source)?.get("profiles")?.as_object()?;
+        all.iter().enumerate().find(|(i, (n, _))| kept(n, *i) == name)?.1 .1.as_object()
+    }
+
+    fn at(&self, source: &str, profile: Option<&str>, key: &str) -> Option<&Value> {
+        let table = match profile {
+            Some(p) => self.profile(source, p)?,
+            None => self.raw.files.get(source)?,
         };
-        match s.key.as_str() {
-            "permission_mode" | "bash_allow" => table.get("permissions")?.get(written(&s.key)),
+        match key {
+            "permission_mode" | "bash_allow" => table.get("permissions")?.get(written(key)),
             key => table.get(written(key)),
         }
     }
 
-    /// Every deny and ask rule in the project's Claude Code settings.
-    fn limits(&self) -> Vec<&Value> {
-        let lists = self.raw.files.values().filter_map(|f| f.get("permissions"));
-        lists.flat_map(|p| [p.get("deny"), p.get("ask")]).flatten().filter_map(Value::as_array).flatten().collect()
+    /// The profile Codex is told to use, by the name Reach keeps for it.
+    fn chosen(&self, source: &str) -> Option<String> {
+        let file = self.raw.files.get(source)?;
+        let name = file.get("profile")?.as_str()?;
+        let i = file.get("profiles").and_then(Value::as_object).and_then(|p| p.keys().position(|k| k == name));
+        Some(i.map_or(name.into(), |i| kept(name, i)))
     }
 
-    fn profile(&self, source: &str) -> Option<&str> {
-        self.raw.files.get(source)?.get("profile")?.as_str()
+    /// Where the value in use for this setting is written, and the value. `None`
+    /// when a profile kept in another file decides.
+    fn in_use(&self, s: &Setting) -> Option<((String, Option<String>), &Value)> {
+        let from = |source: &str, profile: Option<String>| Some(((source.to_string(), profile.clone()), self.at(source, profile.as_deref(), &s.key)?));
+        if CLAUDE.contains(&s.source.as_str()) {
+            return CLAUDE.iter().find_map(|c| from(c, None));
+        }
+        let chosen = self.chosen(&s.source);
+        if let Some(p) = &chosen {
+            self.profile(&s.source, p)?;
+        }
+        chosen.and_then(|p| from(&s.source, Some(p))).or_else(|| from(&s.source, None))
+    }
+
+    /// The deny or ask rules in the project's Claude Code settings.
+    fn limits(&self, list: &str) -> Vec<&str> {
+        let files = CLAUDE.iter().filter_map(|c| self.raw.files.get(*c)?.get("permissions")?.get(list)?.as_array());
+        files.flatten().filter_map(Value::as_str).map(str::trim).collect()
+    }
+
+    /// Whether every rule that limited Claude Code before still does, and as
+    /// firmly: a deny rule replaced by an ask rule doesn't count.
+    fn still_limited(&self, was: &Version) -> bool {
+        let (deny, ask) = (self.limits("deny"), self.limits("ask"));
+        let covered = |old: &&str, by: &[&str]| by.iter().any(|new| covers(new, old));
+        was.limits("deny").iter().all(|r| covered(r, &deny)) && was.limits("ask").iter().all(|r| covered(r, &deny) || covered(r, &ask))
     }
 
     /// Whether this version has the same entry, written the same way. A name
@@ -110,14 +152,21 @@ impl<'a> Version<'a> {
         }
         let Some(s) = self.snap.setting(&f.subject) else { return self.same_entry(was, &f.subject) };
         // The rule says what was found. These say what still limits it.
-        match f.rule {
-            Rule::ClaudeShell => {
-                let now = self.limits();
-                was.limits().iter().all(|l| now.contains(l))
-            }
-            _ if s.profile.is_some() && s.profile.as_deref() == self.profile(&s.source) => was.profile(&s.source) == s.profile.as_deref(),
-            _ => true,
+        if f.rule == Rule::ClaudeShell {
+            return self.still_limited(was);
         }
+        match (self.in_use(s), was.in_use(s)) {
+            (Some((place, _)), _) if place != (s.source.clone(), s.profile.clone()) => true,
+            (Some((_, now)), old) => old.is_some_and(|(_, old)| old == now),
+            (None, old) => s.profile.is_some() || (old.is_none() && self.chosen(&s.source) == was.chosen(&s.source)),
+        }
+    }
+
+    /// Why something written before counts as new.
+    fn why_again(&self, was: &Version, f: &Finding) -> Option<&'static str> {
+        was.snap.finding(&f.id)?;
+        self.snap.setting(&f.subject)?;
+        Some(if f.rule == Rule::ClaudeShell { "This change removes or loosens a rule that limited it." } else { "This change puts this setting in use." })
     }
 
     /// An unread file is the same one only if its bytes are, or if it is the
@@ -139,6 +188,28 @@ impl<'a> Version<'a> {
             _ => false,
         }
     }
+}
+
+/// Claude Code's settings in a project. The first one that sets something wins.
+const CLAUDE: [&str; 2] = ["claude_code.workspace_local_settings", "claude_code.workspace_settings"];
+
+/// Whether one permission rule surely covers everything another does. When it
+/// isn't clear, the answer is no.
+fn covers(new: &str, old: &str) -> bool {
+    let parts = |r: &str| match r.split_once('(') {
+        Some((tool, rest)) => (tool.to_string(), Some(rest.strip_suffix(')').unwrap_or(rest).to_string())),
+        None => (r.to_string(), None),
+    };
+    let ((tool, new_text), (old_tool, old_text)) = (parts(new), parts(old));
+    if new == old || (tool == old_tool && (new_text.is_none() || every_command(new))) {
+        return true;
+    }
+    let (Some(new), Some(old), true) = (new_text, old_text, tool == "Bash" && old_tool == "Bash") else { return false };
+    // `git:*` is another way to write `git *`. Both also match `git` alone.
+    let spaced = |t: &str| t.strip_suffix(":*").map_or(t.to_string(), |t| format!("{t} *"));
+    let (new, old) = (spaced(&new), spaced(&old));
+    let Some(start) = new.strip_suffix('*').filter(|s| !s.contains('*')) else { return false };
+    old.split('*').next().is_some_and(|o| o.starts_with(start)) || start.strip_suffix(' ') == Some(&old)
 }
 
 /// The line that starts this entry, or `None` when it isn't clear which one does.
@@ -198,19 +269,23 @@ pub fn check(folder: &Path, base: Option<&Path>, shown_in: &Path) -> Check {
         let Some(first) = findings.first().filter(|_| !findings.iter().all(old)) else { continue };
         let w = words::item(now, &it);
         let mut change = w.change;
+        let again = base.as_ref().and_then(|b| findings.iter().filter(|f| !version.had(b, f)).find_map(|f| version.why_again(b, f)));
+        let subject = now.server(&first.subject);
         if matches!(&it, Item::Pair(g) if g.kind == GroupKind::SecretWithMutablePackage) {
             change.push_str(" If it was ever committed, replace the secret too: it stays in the Git history.");
         }
         problems.push(Problem {
             id: it.id().into(),
             agent: now.coverage.iter().find(|c| c.source == first.source).and_then(|c| c.family).map(words::family).unwrap_or_default(),
+            name: subject.map(words::server_name).or_else(|| now.setting(&first.subject)?.profile.as_deref().map(words::plain)),
             file: file(&first.source),
             line: line(first),
             title: w.title,
             found: w.found,
-            matters: w.matters,
+            matters: again.map_or(w.matters.clone(), |a| format!("{a} {}", w.matters)),
             change,
             limit: w.limit,
+            secret_in: subject.map(words::fields).unwrap_or_default(),
             findings: findings.into_iter().cloned().collect(),
         });
     }
@@ -219,6 +294,7 @@ pub fn check(folder: &Path, base: Option<&Path>, shown_in: &Path) -> Check {
     let mut unfinished: Vec<Unfinished> = now
         .incomplete()
         .map(|c| Unfinished {
+            name: None,
             file: file(&c.source),
             what: "this file".into(),
             why: c.reason.map(words::reason).unwrap_or("it couldn’t be read").into(),
@@ -227,9 +303,13 @@ pub fn check(folder: &Path, base: Option<&Path>, shown_in: &Path) -> Check {
         .collect();
     unfinished.extend(now.derived.gaps.iter().map(|g| {
         let (what, why) = words::gap(now, g);
+        let tool = now.server(&g.subject).map(words::server_name);
         // The place is named beside it already.
-        let what = what.rsplit_once(" (").map_or(what.clone(), |(w, _)| w.into());
-        Unfinished { file: file(&g.source), what, why, already_there: base.as_ref().is_some_and(|b| b.snap.derived.gaps.contains(g) && version.same_entry(b, &g.subject)) }
+        let start = tool.as_ref().map(|n| format!("the {n} tool")).unwrap_or_default();
+        let rest = what.strip_prefix(&start).unwrap_or(&what);
+        let what = format!("{start}{}", rest.split_once(" (").map_or(rest, |(w, _)| w));
+        let name = tool.or_else(|| now.setting(&g.subject)?.profile.as_deref().map(words::plain));
+        Unfinished { name, file: file(&g.source), what, why, already_there: base.as_ref().is_some_and(|b| b.snap.derived.gaps.contains(g) && version.same_entry(b, &g.subject)) }
     }));
     // Only so many are shown, and what this change brings comes first.
     unfinished.sort_by_key(|u| u.already_there);
@@ -286,13 +366,42 @@ fn command(level: &str, file: &str, line: Option<usize>, title: &str, body: &str
 const SHOWN: usize = 10;
 const LISTED: usize = 50;
 
+/// On a pull request, the names come from whoever wrote it. Inside a sentence
+/// one could read as Reach's own words, so they're left out and shown apart.
+impl Problem {
+    fn sentences(&self) -> (String, String) {
+        let name = self.name.as_deref().unwrap_or_default();
+        let title = match (self.title.strip_prefix(&format!("The {name} tool")), self.title.strip_suffix(&format!(" the {name} profile."))) {
+            (Some(rest), _) => format!("A tool{rest}"),
+            (_, Some(rest)) => format!("{rest} one of its profiles."),
+            _ => self.title.clone(),
+        };
+        (title, self.matters.replace(&format!(" ({})", self.secret_in), ""))
+    }
+    fn names(&self) -> Vec<(&'static str, &str)> {
+        let secret = Some(self.secret_in.as_str()).filter(|s| !s.is_empty());
+        self.name.as_deref().map(|n| ("Name in the file", n)).into_iter().chain(secret.map(|s| ("Settings with a secret", s))).collect()
+    }
+}
+impl Unfinished {
+    fn sentence(&self) -> String {
+        let name = self.name.as_deref().unwrap_or_default();
+        let what = self.what.strip_prefix(&format!("the {name} tool")).map_or(self.what.clone(), |rest| format!("a tool{rest}"));
+        format!("{what}. {}.", words::capital(&self.why))
+    }
+}
+
 pub fn github(c: &Check) -> String {
     let mut o = String::new();
+    let named = |label: &str, name: &str| format!("\n{label}: {name}");
     for p in c.problems.iter().take(SHOWN) {
-        o.push_str(&command("error", &p.file, p.line, &p.title, &format!("{}\n\n{}", p.matters, p.change)));
+        let (title, matters) = p.sentences();
+        let names: String = p.names().iter().map(|(l, n)| named(l, n)).collect();
+        o.push_str(&command("error", &p.file, p.line, &title, format!("{matters}\n\n{}\n{names}", p.change).trim_end()));
     }
     for u in c.unfinished.iter().take(SHOWN) {
-        o.push_str(&command("warning", &u.file, None, "Reach couldn’t check this", &format!("Not checked: {}. {}.", words::plain(&u.what), words::capital(&u.why))));
+        let name = u.name.as_deref().map(|n| format!("\n{}", named("Name in the file", n))).unwrap_or_default();
+        o.push_str(&command("warning", &u.file, None, "Reach couldn’t check this", &format!("Not checked: {}{name}", u.sentence())));
     }
     o.push_str(&format!("{}\n", verdict(c)));
     o
@@ -310,13 +419,16 @@ pub fn markdown(c: &Check) -> String {
     let more = |n: usize| if n > LISTED { format!("\nAnd {} more.\n", n - LISTED) } else { String::new() };
     for p in c.problems.iter().take(LISTED) {
         let at = p.line.map(|n| format!(", line {n}")).unwrap_or_default();
-        o.push_str(&format!("\n**{}**\n\n{} · {}{at}\n\n{}\n\n**Fix:** {}\n", md(&p.title), p.agent, md(&plain_path(&p.file)), md(&p.matters), md(&p.change)));
+        let (title, matters) = p.sentences();
+        let names: String = p.names().iter().map(|(l, n)| format!("\n{l}: <code>{}</code>\n", md(n))).collect();
+        o.push_str(&format!("\n**{}**\n\n{} · {}{at}\n{names}\n{}\n\n**Fix:** {}\n", md(&title), p.agent, md(&plain_path(&p.file)), md(&matters), md(&p.change)));
     }
     o.push_str(&more(c.problems.len()));
     if !c.unfinished.is_empty() {
         o.push_str("\n**Not checked**\n\n");
         for u in c.unfinished.iter().take(LISTED) {
-            o.push_str(&format!("- {}: {}\\. {}\\.\n", md(&plain_path(&u.file)), md(&u.what), md(&words::capital(&u.why))));
+            let name = u.name.as_deref().map(|n| format!(" Name in the file: <code>{}</code>", md(n))).unwrap_or_default();
+            o.push_str(&format!("- {}: {}{name}\n", md(&plain_path(&u.file)), md(&u.sentence())));
         }
         o.push_str(&more(c.unfinished.len()));
     }

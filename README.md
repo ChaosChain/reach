@@ -89,7 +89,14 @@ It fails when a change adds or edits something Reach flags, such as a tool with 
 - **It checks one folder.** Settings in another, such as `packages/app/.mcp.json`, need their own step with `path: packages/app`.
 - **A pull request can edit its own workflow.** To rely on the check, make it required, and ask for a review of changes to `.github/workflows`.
 
-Before you push, run the same check yourself with `reach check`.
+Before you push, run the same comparison yourself. This one compares your folder with `main`:
+
+```sh
+git worktree add ../base main
+reach check --base ../base
+```
+
+Without `--base`, `reach check` reports everything it finds in the folder, not only what you changed.
 
 ## Use it
 
@@ -100,6 +107,7 @@ reach check                                             # only the settings kept
 reach explain G-60d5a95a                                # one finding: why, and what to change
 reach --save before.json                                # save a private scan before you edit
 reach diff --base before.json                           # what changed since
+reach --save after.json                                 # save another after you edit
 reach sends                                             # what your agents send home
 reach report --from before.json --out before.html       # a private page to read
 reach share --from after.json --base before.json --out progress.png   # counts only
