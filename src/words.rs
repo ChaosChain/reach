@@ -159,7 +159,7 @@ pub fn gap(snap: &Snapshot, g: &Gap) -> (String, String) {
     (format!("{} ({})", key, at(&g.source, s.and_then(|s| s.profile.as_deref()))), "Reach doesn’t recognise its value".into())
 }
 
-fn fields(s: &Server) -> String {
+pub fn fields(s: &Server) -> String {
     s.literal_in.iter().map(|f| plain(f)).collect::<Vec<_>>().join(", ")
 }
 const PIN_FIX: &str = "Choose a version you trust and name it exactly";

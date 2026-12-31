@@ -7,12 +7,15 @@ use crate::sends;
 use crate::servers;
 use crate::sources::*;
 use serde_json::{Map, Value};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 pub struct Options {
     pub home: PathBuf,
     /// A real, resolved folder the person named.
     pub workspace: Option<PathBuf>,
+    /// Read that folder's own settings and nothing else on this computer.
+    pub folder_only: bool,
     pub managed_root: PathBuf,
     pub program_dirs: Vec<PathBuf>,
     /// Families whose files an environment setting has moved.
@@ -31,7 +34,12 @@ impl Options {
             .map(|(var, family, _)| (*var, *family))
             .collect();
         let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-        Ok(Options { home, workspace, managed_root: MANAGED_ROOT.into(), program_dirs: SYSTEM_PROGRAM_DIRS.iter().map(PathBuf::from).collect(), moved, now: utc(secs) })
+        Ok(Options { home, workspace, folder_only: false, managed_root: MANAGED_ROOT.into(), program_dirs: SYSTEM_PROGRAM_DIRS.iter().map(PathBuf::from).collect(), moved, now: utc(secs) })
+    }
+
+    /// For checking a project: no home folder, no administrator's settings, no programs.
+    pub fn folder(folder: PathBuf) -> Options {
+        Options { home: folder.clone(), workspace: Some(folder), folder_only: true, managed_root: MANAGED_ROOT.into(), program_dirs: vec![], moved: vec![], now: utc(0) }
     }
 }
 
@@ -57,17 +65,39 @@ pub fn shown(scope: Scope, rel: &str) -> String {
     }
 }
 
+/// The settings as written, kept in memory only to tell whether an entry was
+/// touched. It can hold secrets: never print, save or serialize it.
+#[derive(Default)]
+pub struct Raw {
+    pub entries: HashMap<String, Value>,
+    pub files: HashMap<String, Map<String, Value>>,
+}
+
 #[derive(Default)]
 struct Rows {
+    raw: Option<Raw>,
     coverage: Vec<Coverage>,
     servers: Vec<Server>,
     settings: Vec<Setting>,
     credentials: Vec<Credential>,
+    /// OpenCode tools that one file switches off (with their row) or on, and
+    /// how much say that file has.
+    opencode_off: Vec<(String, String, u8)>,
+    opencode_on: Vec<(String, u8)>,
 }
 
 impl Rows {
     fn cover(&mut self, source: &str, family: Option<Family>, scope: Scope, location: String, status: Status, reason: Option<Reason>) {
         self.coverage.push(Coverage { confidence: Confidence::Measured, source: source.into(), family, scope, location, status, reason });
+    }
+
+    /// The one way to add an entry, so `reach check` can compare all of them.
+    fn server(&mut self, family: Family, source: &str, scope: Scope, label: &str, i: usize, v: &Value) {
+        let row = servers::read(family, source, scope, label, i, v);
+        if let Some(raw) = &mut self.raw {
+            raw.entries.insert(row.id.clone(), v.clone());
+        }
+        self.servers.push(row);
     }
 
     /// `Err` when the section exists but isn't a table of servers.
@@ -84,7 +114,7 @@ impl Rows {
             validate_server_flags(v)?;
         }
         for (i, (label, v)) in table.iter().enumerate() {
-            self.servers.push(servers::read(family, source, scope, label, i, v));
+            self.server(family, source, scope, label, i, v);
         }
         Ok(())
     }
@@ -96,6 +126,9 @@ impl Rows {
             None => return Ok(()),
             Some(v) => v.as_object().ok_or(Reason::UnexpectedShape)?,
         };
+        // A file nearer to the project has more say.
+        let say = u8::from(scope == Scope::Workspace) + u8::from(source.starts_with("opencode.workspace_dir"));
+        let mut on = vec![];
         let mut entries: Vec<(&str, Value)> = Vec::new();
         let mut seen = std::collections::BTreeSet::new();
 
@@ -120,6 +153,9 @@ impl Rows {
             validate_server_flags(v)?;
             // Legacy v1 allows `{ "enabled": bool }` overrides that only toggle an existing server.
             if v.as_object().is_some_and(|o| o.len() == 1 && o.get("enabled").is_some_and(Value::is_boolean)) {
+                if v["enabled"] == true {
+                    on.push((label.clone(), say));
+                }
                 continue;
             }
             if !seen.insert(label.as_str()) {
@@ -132,9 +168,22 @@ impl Rows {
             return Err(Reason::ScanLimitReached);
         }
         for (i, (label, v)) in entries.into_iter().enumerate() {
-            self.servers.push(servers::read(Family::Opencode, source, scope, label, i, &v));
+            self.server(Family::Opencode, source, scope, label, i, &v);
+            if let Some(row) = self.servers.last().filter(|s| !s.enabled) {
+                self.opencode_off.push((label.to_string(), row.id.clone(), say));
+            }
         }
+        self.opencode_on.append(&mut on);
         Ok(())
+    }
+
+    /// Once every file is read: a tool switched off in one can be on in another.
+    fn switch_on_opencode(&mut self) {
+        for (label, id, say) in &self.opencode_off {
+            if self.opencode_on.iter().any(|(l, s)| l == label && s >= say) {
+                self.servers.iter_mut().filter(|s| s.id == *id).for_each(|s| s.enabled = true);
+            }
+        }
     }
 
     /// Zed stores MCP servers under `context_servers` in `settings.json`,
@@ -154,7 +203,7 @@ impl Rows {
         }
         for (i, (label, v)) in table.iter().enumerate() {
             let entry = normalize_zed_entry(v);
-            self.servers.push(servers::read(Family::Zed, source, scope, label, i, &entry));
+            self.server(Family::Zed, source, scope, label, i, &entry);
         }
         Ok(())
     }
@@ -244,7 +293,7 @@ impl Rows {
 }
 
 /// The name, or a numbered stand-in when it looks like a secret.
-fn kept(name: &str, i: usize) -> String {
+pub(crate) fn kept(name: &str, i: usize) -> String {
     servers::label(name).filter(|n| !n.contains(WITHHELD)).unwrap_or_else(|| format!("{WITHHELD} {}]", i + 1))
 }
 
@@ -378,17 +427,22 @@ fn merge(into: &mut Map<String, Value>, next: Map<String, Value>) {
 }
 
 pub fn scan(o: &Options) -> Snapshot {
+    scan_with_raw(o).0
+}
+
+/// `Raw` is filled only for a folder on its own.
+pub fn scan_with_raw(o: &Options) -> (Snapshot, Raw) {
     let reader = Reader::default();
-    let mut rows = Rows::default();
+    let mut rows = Rows { raw: o.folder_only.then(Raw::default), ..Rows::default() };
     let root_of = |scope: Scope| match scope {
         Scope::User => Some(o.home.as_path()),
         Scope::Managed => Some(o.managed_root.as_path()),
         Scope::Workspace => o.workspace.as_deref(),
     };
 
-    let workspace_is_home = o.workspace.as_ref() == Some(&o.home);
+    let workspace_is_home = !o.folder_only && o.workspace.as_ref() == Some(&o.home);
     let manifest = all();
-    for s in &manifest {
+    for s in manifest.iter().filter(|s| !o.folder_only || s.scope == Scope::Workspace) {
         let rel = s.rel.to_string_lossy().into_owned();
         let place = shown(s.scope, &rel);
         if workspace_is_home && overlaps_home(s, &manifest) {
@@ -407,6 +461,9 @@ pub fn scan(o: &Options) -> Snapshot {
             let t = if matches!(s.shape, Shape::VsCodeSettings | Shape::Zed) && parse::without_comments(&t).trim().is_empty() { "{}".into() } else { t };
             if s.shape == Shape::CodexToml { parse::toml(&t) } else { parse::json(&t) }.map_err(Miss::Refused)
         }) };
+        if let (Some(raw), Ok(m)) = (&mut rows.raw, &parsed) {
+            raw.files.insert(s.key.into(), m.clone());
+        }
         let state = s.shape == Shape::ClaudeState;
         let result = match &parsed {
             Err(Miss::Absent) => Err(None),
@@ -469,8 +526,11 @@ pub fn scan(o: &Options) -> Snapshot {
         rows.cover(&format!("{}.location", name_of(family)), None, Scope::User, format!("the folder set in {var}"), Status::Unavailable, Some(Reason::LocationOverride));
     }
 
-    credentials(o, &reader, &mut rows);
-    let programs: Vec<Program> = PROGRAMS.iter().map(|(family, name)| Program { confidence: Confidence::Measured, family: *family, found: if installed(o, name) { Found::Yes } else { Found::NotInSearchedFolders } }).collect();
+    rows.switch_on_opencode();
+    if !o.folder_only {
+        credentials(o, &reader, &mut rows);
+    }
+    let programs: Vec<Program> = PROGRAMS.iter().filter(|_| !o.folder_only).map(|(family, name)| Program { confidence: Confidence::Measured, family: *family, found: if installed(o, name) { Found::Yes } else { Found::NotInSearchedFolders } }).collect();
 
     rows.servers.sort_by(|a, b| (a.family, &a.source, &a.label, &a.id).cmp(&(b.family, &b.source, &b.label, &b.id)));
     rows.settings.sort_by(|a, b| (a.family, &a.source, &a.profile, &a.key).cmp(&(b.family, &b.source, &b.profile, &b.key)));
@@ -478,7 +538,8 @@ pub fn scan(o: &Options) -> Snapshot {
     // SAFETY: getuid cannot fail.
     let uid = unsafe { libc::getuid() }.to_string();
     let ws = o.workspace.as_ref().map(|w| format!("folder:{}", w.to_string_lossy())).unwrap_or_default();
-    Snapshot {
+    let raw = rows.raw.take().unwrap_or_default();
+    let snapshot = Snapshot {
         header: Header {
             schema: SCAN_SCHEMA.into(),
             scanner_version: VERSION.into(),
@@ -496,7 +557,8 @@ pub fn scan(o: &Options) -> Snapshot {
         settings: rows.settings,
         credentials: rows.credentials,
         derived,
-    }
+    };
+    (snapshot, raw)
 }
 
 fn credentials(o: &Options, reader: &Reader, rows: &mut Rows) {

@@ -3,6 +3,7 @@
 //! The library starts no process, opens no socket and writes no file. The
 //! binary writes only the files named on its command line.
 pub mod card;
+pub mod check;
 pub mod compare;
 pub mod model;
 pub mod parse;

@@ -1,0 +1,4 @@
+# The release this action downloads. Written when the release is built.
+# From the top of the repository, once every program is in dist:
+#   { grep '^#' action/release.txt; echo "version 0.3.0"; cat dist/reach-0.3.0-*.sha256; } > new && mv new action/release.txt
+# Commit that, then tag it.

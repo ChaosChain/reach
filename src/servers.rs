@@ -371,6 +371,89 @@ fn packages(runs: Runs, o: &Options, args: &[String], read: fn(&str) -> Spec) ->
     Start { runs, package, pin, bridge }
 }
 
+/// What Deno loads, split at its scheme. Deno reads it as a web address does:
+/// capitals and stray control characters make no difference.
+fn specifier(s: &str) -> (String, String) {
+    let s: String = s.chars().filter(|c| !c.is_control()).collect();
+    s.trim().split_once(':').map_or((String::new(), s.clone()), |(scheme, rest)| (scheme.to_ascii_lowercase(), rest.into()))
+}
+/// A package named the way Deno names one.
+fn fetched(s: &str) -> bool {
+    matches!(specifier(s).0.as_str(), "npm" | "jsr")
+}
+/// Code that isn't a file on this computer.
+fn remote(s: &str) -> bool {
+    fetched(s) || matches!(specifier(s).0.as_str(), "http" | "https" | "data" | "blob")
+}
+/// Options that take the next word.
+const DENO_VALUED: [&str; 23] = [
+    "-c", "--config", "--import-map", "--importmap", "--cert", "--location", "--seed", "--ext", "--preload", "--import", "--require", "--conditions", "--lock", "--min-dep-age", "--minimum-dependency-age", "--inspect-publish-uid",
+    "--cpu-prof-dir", "--cpu-prof-name", "--cpu-prof-interval", "--port", "--host", "-L", "--log-level",
+];
+const DENO_FLAGS: [&str; 20] = [
+    "--quiet", "--reload", "--check", "--frozen", "--frozen-lockfile", "--cached-only", "--watch", "--watch-hmr", "--hmr", "--watch-exclude", "--vendor", "--node-modules-dir", "--env", "--env-file", "--coverage", "--parallel", "--open",
+    "--tunnel", "--cpu-prof", "--use-env-proxy",
+];
+const DENO_LOADS: [&str; 7] = ["-c", "--config", "--import-map", "--importmap", "--preload", "--import", "--require"];
+/// Options whose value names something Deno may use, not something it loads.
+const DENO_NAMES: [&str; 7] = ["--allow-", "--deny-", "--ignore-", "--reload", "-r", "--location", "--unsafely-"];
+/// Whether an option here loads code from elsewhere. `run` can be left out.
+fn deno_loads(args: &[String]) -> bool {
+    (0..args.len()).any(|i| {
+        let (name, value) = args[i].split_once('=').map_or((args[i].as_str(), args.get(i + 1).map(String::as_str)), |(n, v)| (n, Some(v)));
+        DENO_LOADS.contains(&name) && value.is_some_and(|v| v.split(',').any(remote) || any_reference().is_match(v))
+    })
+}
+/// Deno starts a file on this computer, or a package written `npm:name@version/path`.
+fn deno(base: &str, args: &[String]) -> Start {
+    let (mut only_packages, mut chosen) = (base == "dx", base == "dx");
+    // Whether every option is known, and whether one of them loads something too.
+    let (mut known, mut loads) = (true, false);
+    let mut i = 0;
+    let target = loop {
+        let Some(a) = args.get(i).map(String::as_str) else { return UNKNOWN };
+        i += 1;
+        if a == "--" {
+            i += 1;
+            break match args.get(i - 1) {
+                Some(a) => a.as_str(),
+                None => return UNKNOWN,
+            };
+        }
+        if let Some(letters) = a.strip_prefix('-') {
+            let (name, inline) = a.split_once('=').map_or((a, None), |(n, v)| (n, Some(v)));
+            let valued = DENO_VALUED.contains(&name);
+            let short = letters.chars().all(|c| "ARWNESIPqrt".contains(c));
+            let plain = ["--allow-", "--deny-", "--ignore-", "--no-", "--unstable", "--inspect"].iter().any(|p| name.starts_with(p));
+            known &= inline.is_some() || valued || short || plain || DENO_FLAGS.contains(&name);
+            let value = inline.or_else(|| args.get(i).filter(|_| valued).map(String::as_str));
+            i += usize::from(valued && inline.is_none());
+            loads |= !DENO_NAMES.iter().any(|n| name.starts_with(n)) && value.is_some_and(|v| v.split(',').any(remote));
+            continue;
+        }
+        match a {
+            "run" | "serve" | "watch" | "x" if !chosen => (chosen, only_packages) = (true, a == "x"),
+            // The program itself is in the next words.
+            "eval" if !chosen => return if args.iter().any(|w| ["npm:", "jsr:", "://"].iter().any(|s| w.to_ascii_lowercase().contains(s))) { UNKNOWN } else { PROGRAM },
+            a => break a,
+        }
+    };
+    let rest = &args[i..];
+    // After an option Reach doesn't know, a later word may be what starts.
+    if loads || deno_loads(&args[..i]) || (!known && rest.iter().any(|a| remote(a))) {
+        return UNKNOWN;
+    }
+    if let ("npm", name) = (specifier(target).0.as_str(), specifier(target).1) {
+        let name = name.trim_start_matches('/');
+        let scope = if name.starts_with('@') { name.find('/').map_or(0, |n| n + 1) } else { 0 };
+        let end = name[scope..].find('/').map_or(name.len(), |n| scope + n);
+        let mut line = vec![name[..end].to_string()];
+        line.extend_from_slice(rest);
+        return packages(Runs::Npm, &NPM, &line, npm);
+    }
+    if only_packages || remote(target) || target.contains("://") || any_reference().is_match(target) || rest.iter().any(|a| fetched(a)) { UNKNOWN } else { PROGRAM }
+}
+
 const DOCKER: Options = Options {
     main: &[],
     extra: &[],
@@ -468,6 +551,8 @@ fn launches(a: &[String]) -> bool {
         "docker" | "podman" | "pipx" | "uv" => next(&["run"]),
         "pnpm" | "yarn" => next(&["dlx"]),
         "bun" | "npm" => next(&["x", "exec"]),
+        // What its options load counts too, so they're read as they are for Deno itself.
+        base @ ("deno" | "dx") => a.iter().any(|w| remote(w)) || deno_loads(a) || ((base == "dx" && a.len() > 1 || next(&["run", "serve", "watch", "x", "eval"])) && deno(base, &a[1..]).runs != Runs::Program),
         _ => false,
     }
 }
@@ -530,6 +615,7 @@ fn start(command: &str, args: &[String], depth: u8) -> Start {
             Some(_) => PROGRAM,
             None => UNKNOWN,
         },
+        "deno" | "dx" => deno(base, args),
         "uvx" => packages(Runs::Pypi, &PY, args, pypi),
         "pipx" | "uv" => match after(&PY) {
             Some(a) if base == "pipx" && word(a, 0) == "run" => packages(Runs::Pypi, &PY, &a[1..], pypi),

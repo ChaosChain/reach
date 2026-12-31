@@ -35,7 +35,7 @@ impl Home {
         std::fs::set_permissions(self.0.join(rel), std::fs::Permissions::from_mode(mode)).unwrap();
     }
     pub fn options(&self) -> Options {
-        Options { home: self.0.clone(), workspace: None, managed_root: self.0.join("managed"), program_dirs: vec![self.0.join("bin")], moved: vec![], now: "2026-01-02T03:04:05Z".into() }
+        Options { home: self.0.clone(), workspace: None, folder_only: false, managed_root: self.0.join("managed"), program_dirs: vec![self.0.join("bin")], moved: vec![], now: "2026-01-02T03:04:05Z".into() }
     }
     pub fn scan(&self) -> Snapshot {
         scan(&self.options())

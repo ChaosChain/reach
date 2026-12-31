@@ -89,4 +89,6 @@ out every value it recognises as a secret. It uses no network and starts no
 program.
 ```
 
+`reach check` reads only the settings in one folder, listed above with `<workspace>`. It doesn’t look at your home folder, an administrator’s settings, key files or programs.
+
 VS Code’s `settings.json` is read for one thing: whether VS Code’s usage data and crash reports are turned off. Reach keeps those three settings and nothing else from it.
