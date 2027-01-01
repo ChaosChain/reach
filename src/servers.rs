@@ -44,8 +44,10 @@ re!(setting_word, r"(?i)^(true|false|yes|no|on|off|none|null|auto|default|requir
 re!(aws_secret, r"^[A-Za-z0-9/+=]{40}$");
 re!(
     file_path,
-    r"^(~|\.{1,2}|\$[A-Za-z_]\w*)/|^/(run|var|etc|home|Users|opt|tmp|usr|root|mnt|private|Library|secrets)/|^[A-Za-z]:\\|^/?[\w.-]+(/[\w.@-]+)+\.[A-Za-z0-9]{1,8}$|^[\w.-]+\.(json|pem|key|crt|cer|p12|pfx|txt|env|ya?ml|toml|ini|conf)$"
+    r"^(~|\.{1,2}|\$[A-Za-z_]\w*)/|^/(run|var|etc|home|Users|opt|tmp|usr|root|mnt|private|Library|secrets)/|^[A-Za-z]:[/\\]|^/?[\w.-]+(/[\w.@-]+)+\.[A-Za-z0-9]{1,8}$|^[\w.-]+\.(json|pem|key|crt|cer|p12|pfx|txt|env|ya?ml|toml|ini|conf)$"
 );
+re!(brace_path_prefix, r"^(?:\$\{[^}]*\}|\{(?:env|file):[^}]*\})[/\\]");
+re!(dotdir_path_suffix, r"^/\.[A-Za-z0-9._-]+/[\w.@-]+(?:/[\w.@-]+)*$");
 re!(maybe_path, r"^/[^/]+/");
 re!(joining, r"^[A-Za-z]*[^A-Za-z0-9]*$");
 re!(link, r"(?i)^[a-z][a-z0-9+.-]*://");
@@ -97,6 +99,13 @@ enum Sign {
     Literal,
 }
 
+fn is_brace_path_suffix(value: &str) -> bool {
+    let normalized = value.replace('\\', "/");
+    file_path().is_match(&normalized)
+        || dotdir_path_suffix().is_match(&normalized)
+        || normalized.strip_prefix('/').is_some_and(|rest| file_path().is_match(rest))
+}
+
 /// Is a secret itself written here, or a pointer to where it lives?
 fn judge(name: &str, raw: &str) -> Sign {
     let raw = raw.trim();
@@ -120,7 +129,13 @@ fn judge(name: &str, raw: &str) -> Sign {
     }
     let value = auth_word().replace(bare.trim(), "");
     let value = value.trim();
+    let mixed = value.bytes().any(|b| b.is_ascii_digit()) && value.bytes().any(|b| b.is_ascii_uppercase()) && value.bytes().any(|b| b.is_ascii_lowercase());
+    // Keys in base64 can start with a slash.
+    let encoded = value.contains(['+', '=']) || (aws_secret().is_match(value) && mixed);
     if braces().is_match(raw) && !is_placeholder(raw) {
+        if !encoded && brace_path_prefix().is_match(raw) && is_brace_path_suffix(value) {
+            return sign.max(Sign::Reference);
+        }
         return sign.max(match value.chars().count() {
             _ if joining().is_match(value) && value.len() < 8 => Sign::Reference,
             n if n >= 12 => Sign::Literal,
@@ -137,9 +152,6 @@ fn judge(name: &str, raw: &str) -> Sign {
     if lower_reference().is_match(value) {
         return sign.max(Sign::Unclear);
     }
-    let mixed = value.bytes().any(|b| b.is_ascii_digit()) && value.bytes().any(|b| b.is_ascii_uppercase()) && value.bytes().any(|b| b.is_ascii_lowercase());
-    // Keys in base64 can start with a slash.
-    let encoded = value.contains(['+', '=']) || (aws_secret().is_match(value) && mixed);
     if !encoded && file_path().is_match(value) {
         return sign.max(Sign::Reference);
     }
