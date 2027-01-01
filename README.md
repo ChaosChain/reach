@@ -29,6 +29,16 @@ cd ~/Downloads/reach-0.3.0-macos-arm64
 ./reach
 ```
 
+**Linux**, x86-64. It needs nothing installed:
+
+```sh
+curl -LO https://github.com/ChaosChain/reach/releases/download/v0.3.0/reach-0.3.0-linux-x86_64.tar.gz
+tar -xzf reach-0.3.0-linux-x86_64.tar.gz
+./reach-0.3.0-linux-x86_64/reach
+```
+
+On Arm, use `arm64` in place of `x86_64`. The SHA-256 checksums are on the [release page](https://github.com/ChaosChain/reach/releases/latest).
+
 **Any Mac or Linux computer with [Rust](https://rustup.rs):**
 
 ```sh
