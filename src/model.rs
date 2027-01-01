@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 pub const SCAN_SCHEMA: &str = "worldline.reach.scan.v2";
-pub const RULESET: &str = "4";
+pub const RULESET: &str = "5";
 pub const IDENTITY: &str = "1";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -18,7 +18,7 @@ macro_rules! closed {
     };
 }
 
-closed!(Family { ClaudeCode, Codex, Cursor, VsCode, GeminiCli, ClaudeDesktop, Cline, Windsurf, Opencode, Zed });
+closed!(Family { ClaudeCode, Codex, Cursor, VsCode, GeminiCli, ClaudeDesktop, Cline, Windsurf, Opencode, Zed, Kiro });
 closed!(Scope { User, Managed, Workspace });
 closed!(Status { Checked, Absent, OutOfScope, Unavailable });
 closed!(Reason {

@@ -2,7 +2,7 @@
   "header": {
     "schema": "worldline.reach.scan.v2",
     "scanner_version": "0.3.0",
-    "ruleset_version": "4",
+    "ruleset_version": "5",
     "identity_version": "1",
     "observed_at": "2026-12-27T18:42:21Z",
     "platform": "macos",
@@ -269,6 +269,24 @@
       "family": "zed",
       "scope": "workspace",
       "location": "<workspace>/.zed/settings.json",
+      "status": "out_of_scope",
+      "reason": "workspace_not_selected"
+    },
+    {
+      "confidence": "measured",
+      "source": "kiro.mcp",
+      "family": "kiro",
+      "scope": "user",
+      "location": "~/.kiro/settings/mcp.json",
+      "status": "absent",
+      "reason": null
+    },
+    {
+      "confidence": "measured",
+      "source": "kiro.workspace_mcp",
+      "family": "kiro",
+      "scope": "workspace",
+      "location": "<workspace>/.kiro/settings/mcp.json",
       "status": "out_of_scope",
       "reason": "workspace_not_selected"
     },

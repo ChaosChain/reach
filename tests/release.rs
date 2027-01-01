@@ -34,7 +34,7 @@ fn a1_a_clean_account_is_quiet_and_unchanged() {
 fn a2_every_family_is_read_once_and_programs_are_not_run() {
     let h = Home::new();
     let one = servers(PIN_ONLY);
-    for p in [".claude.json", ".cursor/mcp.json", ".gemini/settings.json", ".codeium/windsurf/mcp_config.json"] {
+    for p in [".claude.json", ".cursor/mcp.json", ".gemini/settings.json", ".codeium/windsurf/mcp_config.json", ".kiro/settings/mcp.json"] {
         h.put(p, &one);
     }
     h.put(&format!("{APPS}/Claude/claude_desktop_config.json"), &one);
@@ -48,7 +48,7 @@ fn a2_every_family_is_read_once_and_programs_are_not_run() {
         h.mode(&format!(".local/bin/{n}"), 0o755);
     }
     let s = h.scan();
-    assert_eq!((s.derived.totals.agent_configs, s.derived.totals.mcp_entries, s.derived.totals.findings), (10, 10, 0));
+    assert_eq!((s.derived.totals.agent_configs, s.derived.totals.mcp_entries, s.derived.totals.findings), (11, 11, 0));
     assert!(s.programs.iter().all(|p| p.found == Found::Yes));
     h.ok(0, &[]);
     assert!(!h.0.join("ran").exists());
@@ -207,7 +207,7 @@ fn a8_unusable_scans_are_refused_with_a_reason() {
         ("malformed.json", good[..good.len() / 2].to_string(), "not_a_reach_scan"),
         ("schema.json", good.replace("reach.scan.v2", "estate.v1"), "not_a_reach_scan"),
         ("extra.json", good.replacen('{', "{\"path\":\"/etc/passwd\",", 1), "not_a_reach_scan"),
-        ("rules.json", good.replace("\"ruleset_version\": \"4\"", "\"ruleset_version\": \"3\""), "ruleset_mismatch"),
+        ("rules.json", good.replace("\"ruleset_version\": \"5\"", "\"ruleset_version\": \"4\""), "ruleset_mismatch"),
         ("totals.json", good.replace("\"findings\": 1", "\"findings\": 0"), "inconsistent_scan"),
         ("hidden.json", good.replace("\"scheme\": \"http\"", "\"scheme\": \"https\""), "inconsistent_scan"),
     ];
@@ -955,9 +955,123 @@ fn zed_comments_only_settings_and_malformed_context_servers() {
     assert!(out.contains("Not known: the broken tool"), "{out}");
 }
 
+#[test]
+fn kiro_flags_risky_mcp_servers_and_respects_disabled_and_workspace_scope() {
+    let h = Home::new();
+    let secret = "ghp_canaryKIROtoken1234567890abcdef12";
+    // User `~/.kiro/settings/mcp.json`:
+    // - `risky_uvx`: unpinned PyPI package + inline literal secret
+    // - `clean_stdio`: pinned npm package + ${ENV} reference + autoApprove/disabledTools
+    // - `paused`: disabled risky server (must not trigger findings)
+    h.put(
+        ".kiro/settings/mcp.json",
+        &format!(
+            r#"{{
+  "mcpServers": {{
+    "risky_uvx": {{
+      "command": "uvx",
+      "args": ["acme-mcp-tools@latest"],
+      "env": {{
+        "GITHUB_TOKEN": "{secret}"
+      }},
+      "disabled": false,
+      "autoApprove": ["read_file"]
+    }},
+    "clean_stdio": {{
+      "command": "npx",
+      "args": ["-y", "@acme/tools@2.3.4"],
+      "env": {{
+        "API_KEY": "${{MY_API_KEY}}"
+      }},
+      "disabled": false,
+      "autoApprove": ["read_file", "list_directory"],
+      "disabledTools": ["delete_repository"]
+    }},
+    "paused": {{
+      "command": "npx",
+      "args": ["-y", "@acme/paused-tool"],
+      "env": {{
+        "API_TOKEN": "{secret}"
+      }},
+      "disabled": true
+    }}
+  }}
+}}"#
+        ),
+    );
+    let s = h.scan();
+    assert_eq!(status(&s, "kiro.mcp"), (Status::Checked, None));
+    assert_eq!(status(&s, "kiro.workspace_mcp"), (Status::OutOfScope, Some(Reason::WorkspaceNotSelected)));
+    assert_eq!(s.derived.totals.agent_configs, 1);
+    assert_eq!(s.derived.totals.mcp_entries, 3);
+    // Disabled servers suppress `mcp.unpinned` but still report `mcp.inline_secret`
+    // because the literal key remains in the settings file on disk.
+    assert_eq!(s.derived.totals.findings, 3);
+    assert_eq!(rules(&s), ["mcp.inline_secret", "mcp.inline_secret", "mcp.unpinned"]);
+    assert_eq!(s.derived.groups.len(), 1);
+    assert_eq!(s.derived.groups[0].kind, GroupKind::SecretWithMutablePackage);
+
+    let risky = server(&s, "risky_uvx");
+    assert_eq!((risky.family, risky.runs, risky.pin, risky.secret), (Family::Kiro, Runs::Pypi, Pin::Mutable, Secret::Literal));
+    assert_eq!(risky.literal_in, ["GITHUB_TOKEN"]);
+
+    let clean = server(&s, "clean_stdio");
+    assert_eq!((clean.family, clean.runs, clean.pin, clean.secret), (Family::Kiro, Runs::Npm, Pin::Fixed, Secret::Reference));
+    assert!(clean.enabled);
+
+    let paused = server(&s, "paused");
+    assert!(!paused.enabled);
+    assert!(s.derived.findings.iter().any(|f| f.rule == Rule::McpInlineSecret && f.subject == paused.id));
+    assert!(!s.derived.findings.iter().any(|f| f.rule == Rule::McpUnpinned && f.subject == paused.id));
+
+    // Ensure secrets never leak into JSON output and saved scan reloads cleanly.
+    let raw = h.ok(0, &["--json"]);
+    assert!(!raw.contains(secret) && !raw.contains("canary"));
+    assert!(load(&raw).is_ok());
+
+    // Selecting HOME as workspace does not double-read `~/.kiro/settings/mcp.json`.
+    let home_ws = h.scan_in(&h.0);
+    assert_eq!(status(&home_ws, "kiro.mcp"), (Status::Checked, None));
+    assert_eq!(status(&home_ws, "kiro.workspace_mcp"), (Status::OutOfScope, Some(Reason::SameFileAsHome)));
+    assert_eq!(home_ws.derived.totals.mcp_entries, 3);
+
+    // Workspace `<workspace>/.kiro/settings/mcp.json` with plain HTTP remote + inline bearer token.
+    let ws = h.0.join("project");
+    let bearer = "sk-canaryKIROremoteBearer1234567890ab";
+    h.put(
+        "project/.kiro/settings/mcp.json",
+        &format!(
+            r#"{{
+  "mcpServers": {{
+    "remote_http": {{
+      "url": "http://mcp.example.com/v2/mcp",
+      "headers": {{
+        "Authorization": "Bearer {bearer}"
+      }},
+      "disabled": false,
+      "autoApprove": ["*"]
+    }}
+  }}
+}}"#
+        ),
+    );
+    let ws_scan = h.scan_in(&ws);
+    assert_eq!(status(&ws_scan, "kiro.workspace_mcp"), (Status::Checked, None));
+    assert_eq!(ws_scan.derived.totals.mcp_entries, 4);
+    assert_eq!(rules(&ws_scan), ["mcp.http", "mcp.inline_secret", "mcp.inline_secret", "mcp.inline_secret", "mcp.unpinned"]);
+    let remote = server(&ws_scan, "remote_http");
+    assert_eq!((remote.family, remote.runs, remote.scheme, remote.secret), (Family::Kiro, Runs::Remote, Some(Scheme::Http), Secret::Literal));
+    assert!(!save(&ws_scan).contains(bearer));
+
+    // Conflicting `enabled` and `disabled` flags fail closed as `UnexpectedShape`.
+    h.put(".kiro/settings/mcp.json", r#"{"mcpServers":{"bad":{"command":"npx","args":["@acme/x@1.0.0"],"enabled":true,"disabled":true}}}"#);
+    let bad_scan = h.scan();
+    assert_eq!(status(&bad_scan, "kiro.mcp"), (Status::Unavailable, Some(Reason::UnexpectedShape)));
+}
+
 /// A scan saved before Reach read a file can't be compared with one saved after.
 /// Without a new number, Reach would say the older scan may have been edited.
 #[test]
 fn reading_another_file_needs_a_new_ruleset_number() {
-    assert_eq!((RULESET, reach::sources::all().len()), ("4", 28), "raise RULESET in src/model.rs and in the schema, then change both numbers here");
+    assert_eq!((RULESET, reach::sources::all().len()), ("5", 30), "raise RULESET in src/model.rs and in the schema, then change both numbers here");
 }
