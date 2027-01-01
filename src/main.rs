@@ -2,7 +2,7 @@ use reach::compare::{self, Comparison, Mismatch};
 use reach::model::*;
 use reach::read::{self, Miss, Reader};
 use reach::terminal::{self, Style};
-use reach::{card, check, report, scan, sends, share, sources, words};
+use reach::{card, check, report, sarif, scan, sends, share, sources, words};
 use serde_json::json;
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
@@ -13,7 +13,7 @@ Reads settings on this computer. Runs nothing, sends nothing.
   reach [scan] [--workspace DIR] [--save FILE] [--json]
   reach explain ID [--from FILE | --workspace DIR] [--json]
   reach sends [--from FILE | --workspace DIR] [--json]   what your agents send home
-  reach check [--workspace DIR] [--base DIR] [--json | --github | --markdown]
+  reach check [--workspace DIR] [--base DIR] [--json | --github | --markdown | --sarif] [--out FILE]
                               one project’s own settings, or what a change adds
   reach diff --base FILE [--from FILE | --workspace DIR] [--json]
   reach report --from FILE [--base FILE] --out FILE.html
@@ -53,6 +53,7 @@ struct Args {
     json: bool,
     github: bool,
     markdown: bool,
+    sarif: bool,
     help: bool,
 }
 
@@ -71,7 +72,7 @@ fn parse(raw: Vec<String>) -> Run<Args> {
                 "scan" => &["--workspace", "--save", "--json"],
                 "explain" => &["--from", "--workspace", "--json"],
                 "sends" => &["--from", "--workspace", "--json"],
-                "check" => &["--workspace", "--base", "--json", "--github", "--markdown"],
+                "check" => &["--workspace", "--base", "--json", "--github", "--markdown", "--sarif", "--out"],
                 "diff" => &["--base", "--from", "--workspace", "--json"],
                 "report" => &["--from", "--base", "--out"],
                 "share" => &["--from", "--base", "--json", "--out"],
@@ -101,6 +102,7 @@ fn parse(raw: Vec<String>) -> Run<Args> {
             "--json" => Some(&mut a.json),
             "--github" => Some(&mut a.github),
             "--markdown" => Some(&mut a.markdown),
+            "--sarif" => Some(&mut a.sarif),
             _ => None,
         };
         if let Some(on) = switch {
@@ -132,7 +134,7 @@ fn parse(raw: Vec<String>) -> Run<Args> {
         return usage("Use --from or --workspace, not both. A saved scan already has its own scope.");
     }
     match a.command.as_str() {
-        "check" if usize::from(a.json) + usize::from(a.github) + usize::from(a.markdown) > 1 => usage("Use one of --json, --github or --markdown."),
+        "check" if usize::from(a.json) + usize::from(a.github) + usize::from(a.markdown) + usize::from(a.sarif) > 1 => usage("Use one of --json, --github, --markdown or --sarif."),
         "explain" if a.id.is_none() => usage("Which finding? Use reach explain with an ID from reach."),
         "diff" if a.base.is_none() => usage("reach diff needs --base with an earlier saved scan."),
         "report" if a.from.is_none() || a.out.is_none() => usage("reach report needs --from with a saved scan and --out with a new file name."),
@@ -251,11 +253,14 @@ fn say(text: &str) -> Run<()> {
         Err(_) => stop(1, "output_closed", ""),
     }
 }
-fn say_json(v: &impl serde::Serialize) -> Run<()> {
+fn json_text(v: &impl serde::Serialize) -> Run<String> {
     match serde_json::to_string_pretty(v) {
-        Ok(s) => say(&format!("{}\n", visible_json(&s))),
+        Ok(s) => Ok(format!("{}\n", visible_json(&s))),
         Err(_) => stop(1, "output_failed", "The result couldn’t be written as JSON."),
     }
+}
+fn say_json(v: &impl serde::Serialize) -> Run<()> {
+    say(&json_text(v)?)
 }
 
 /// Writes invisible and direction-changing characters as JSON escapes.
@@ -356,13 +361,28 @@ fn run(a: &Args) -> Run<i32> {
             Ok(if s.derived.sends.iter().any(|x| x.state == Sending::Unknown) { 3 } else { 0 })
         }
         "check" => {
+            check_free(a.out.as_ref())?;
             let here = ".".to_string();
             let folder = |given: &String| workspace(Some(given)).map(Option::unwrap_or_default);
             let (now, base) = (folder(a.workspace.as_ref().unwrap_or(&here))?, a.base.as_ref().map(folder).transpose()?);
             // Name files from where the command runs, as Git and GitHub do.
             let shown_in = folder(&here).ok().and_then(|h| now.strip_prefix(h).ok().map(Path::to_path_buf)).unwrap_or_default();
             let c = check::check(&now, base.as_deref(), &shown_in);
-            if a.json { say_json(&c)? } else if a.github { say(&check::github(&c))? } else if a.markdown { say(&check::markdown(&c))? } else { say(&terminal::check(&c, &st))? }
+            let text = if a.json {
+                json_text(&c)?
+            } else if a.sarif {
+                json_text(&sarif::sarif(&c))?
+            } else if a.github {
+                check::github(&c)
+            } else if a.markdown {
+                check::markdown(&c)
+            } else {
+                terminal::check(&c, &st)
+            };
+            match &a.out {
+                Some(p) => write_new(p, text.as_bytes())?,
+                None => say(&text)?,
+            }
             Ok(c.exit())
         }
         "diff" => {

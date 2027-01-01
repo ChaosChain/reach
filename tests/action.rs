@@ -398,3 +398,50 @@ fn a_download_runs_only_when_it_matches() {
     let ran = run("version 9.9.9\nabc  another.zip\n");
     assert!(ran.code == Some(1) && ran.out.contains(&format!("has no {file}")), "{}", ran.out);
 }
+
+#[test]
+fn sarif_input_writes_valid_sarif_and_refuses_unsafe_paths() {
+    let r = Repo::new();
+    let base = r.commit(".mcp.json", &servers(PINNED));
+    r.git(&["checkout", "-q", "-b", "change"]);
+    r.commit(".mcp.json", &servers(LOOSE));
+
+    let ran = r.pull_request(&base, &[("REACH_SARIF", "reach.sarif")]);
+    assert_eq!(ran.code, Some(1), "{}", ran.out);
+    let doc: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(r.dir().join("reach.sarif")).unwrap()).unwrap();
+    assert_eq!(doc["version"], "2.1.0");
+    assert_eq!(doc["runs"][0]["results"].as_array().unwrap().len(), 1);
+    assert_eq!(doc["runs"][0]["results"][0]["ruleId"], "mcp.unpinned");
+    assert_eq!(doc["runs"][0]["results"][0]["locations"][0]["physicalLocation"]["artifactLocation"]["uri"], ".mcp.json");
+    assert_eq!(doc["runs"][0]["invocations"][0]["executionSuccessful"], true);
+
+    // Refuses overwriting an existing file.
+    let ran = r.pull_request(&base, &[("REACH_SARIF", "reach.sarif")]);
+    assert_eq!(ran.code, Some(1), "{}", ran.out);
+    assert!(ran.out.contains("already exists"), "{}", ran.out);
+
+    // REACH_FAIL=false still writes SARIF and exits 0.
+    let ran = r.pull_request(&base, &[("REACH_FAIL", "false"), ("REACH_SARIF", "report.sarif")]);
+    assert_eq!(ran.code, Some(0), "{}", ran.out);
+    let doc: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(r.dir().join("report.sarif")).unwrap()).unwrap();
+    assert_eq!(doc["runs"][0]["results"].as_array().unwrap().len(), 1);
+
+    // Refuses paths outside the repository and .git metadata.
+    for bad in ["../escape.sarif", "/tmp/escape.sarif", "dir/", ".", ".git/out.sarif"] {
+        let ran = r.pull_request(&base, &[("REACH_SARIF", bad)]);
+        assert_eq!(ran.code, Some(1), "{bad}: {}", ran.out);
+    }
+
+    // Removing the watched folder still writes a valid empty SARIF file.
+    let r2 = Repo::new();
+    let base2 = r2.commit("apps/web/.mcp.json", &servers(LOOSE));
+    r2.git(&["checkout", "-q", "-b", "change"]);
+    std::fs::remove_dir_all(r2.dir().join("apps")).unwrap();
+    r2.saved();
+    let ran = r2.pull_request(&base2, &[("REACH_PATH", "apps/web"), ("REACH_SARIF", "removed.sarif")]);
+    assert_eq!(ran.code, Some(0), "{}", ran.out);
+    let doc: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(r2.dir().join("removed.sarif")).unwrap()).unwrap();
+    assert_eq!(doc["version"], "2.1.0");
+    assert_eq!(doc["runs"][0]["results"].as_array().unwrap().len(), 0);
+    assert_eq!(doc["runs"][0]["invocations"][0]["executionSuccessful"], true);
+}

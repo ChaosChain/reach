@@ -92,6 +92,7 @@ It fails when a change adds or edits something Reach flags, such as a tool with 
 |---|---|---|
 | `path` | `.` | The folder that holds the agent settings |
 | `fail` | `true` | Use `false` to report without failing |
+| `sarif` | `""` | Write SARIF 2.1.0 output to a new file inside the repository, for GitHub Code Scanning |
 
 - **It needs read access only**, so it also works for pull requests from forks.
 - **Reach still has no network code.** The action downloads Reach from this repository’s releases, checks its SHA-256, and reads the older version of the settings files with Git. Nothing is sent to us.
@@ -107,6 +108,24 @@ reach check --base ../base
 ```
 
 Without `--base`, `reach check` reports everything it finds in the folder, not only what you changed.
+
+To upload findings to GitHub’s Security tab (Code Scanning), add `security-events: write` and pass `sarif`:
+
+```yaml
+      - uses: ChaosChain/reach@v0.3.0
+        with:
+          sarif: reach.sarif
+      - if: always() && hashFiles('reach.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: reach.sarif
+```
+
+Or generate SARIF 2.1.0 locally:
+
+```sh
+reach check --sarif --out reach.sarif
+```
 
 ## Use it
 
