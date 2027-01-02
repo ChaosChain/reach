@@ -2,7 +2,7 @@
 # From the top of the repository, once every program is in dist:
 #   { grep '^#' action/release.txt; echo "version 0.3.1"; cat dist/reach-0.3.1-*.sha256; } > new && mv new action/release.txt
 # Commit that, then tag it.
-version 0.3.0
-28102aca9bf0e3e42bd936ef92ef07e5e0948c4519160864aec82ea8707a2c86  reach-0.3.0-linux-arm64.tar.gz
-af7b7993949d0b3e8c2e5a0bdf45f6f4d6c8b37927e8cf073ea7366a99d5c22f  reach-0.3.0-linux-x86_64.tar.gz
-78387681c94c9c9a5cab680504e15aba6391a12de53d11922b5a8dec7c994e45  reach-0.3.0-macos-arm64.zip
+version 0.3.1
+ac899d6c7999b1e6da90f99030eeb205d665c849b21c0cf9fc713c68f31e9334  reach-0.3.1-linux-arm64.tar.gz
+bbd0b2af9df8b470b2f1a1530347221e6453819a4dd7f3bc3a00c5297c95057f  reach-0.3.1-linux-x86_64.tar.gz
+83a83a852203fd8ea58279e96eca05e64eb253b43b5802fcb63ce5e46c977df7  reach-0.3.1-macos-arm64.zip
