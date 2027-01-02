@@ -1,6 +1,6 @@
 # The release this action downloads. Written when the release is built.
 # From the top of the repository, once every program is in dist:
-#   { grep '^#' action/release.txt; echo "version 0.3.0"; cat dist/reach-0.3.0-*.sha256; } > new && mv new action/release.txt
+#   { grep '^#' action/release.txt; echo "version 0.3.1"; cat dist/reach-0.3.1-*.sha256; } > new && mv new action/release.txt
 # Commit that, then tag it.
 version 0.3.0
 28102aca9bf0e3e42bd936ef92ef07e5e0948c4519160864aec82ea8707a2c86  reach-0.3.0-linux-arm64.tar.gz
