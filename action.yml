@@ -11,6 +11,9 @@ inputs:
   fail:
     description: Whether a finding fails the check. Use false to only report.
     default: "true"
+  sarif:
+    description: A new file path inside the repository to write SARIF 2.1.0 output for GitHub Code Scanning.
+    default: ""
   program:
     description: A reach program to use instead of downloading one.
     default: ""
@@ -25,6 +28,7 @@ runs:
       env:
         REACH_PATH: ${{ inputs.path }}
         REACH_FAIL: ${{ inputs.fail }}
+        REACH_SARIF: ${{ inputs.sarif }}
         REACH_PROGRAM: ${{ inputs.program }}
         REACH_TOKEN: ${{ inputs.token }}
         REACH_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}

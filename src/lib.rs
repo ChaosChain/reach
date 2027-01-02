@@ -10,6 +10,7 @@ pub mod parse;
 pub mod read;
 pub mod report;
 pub mod rules;
+pub mod sarif;
 pub mod scan;
 pub mod sends;
 pub mod servers;

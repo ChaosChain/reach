@@ -24,6 +24,9 @@ pub struct Problem {
     pub change: String,
     pub limit: String,
     pub findings: Vec<Finding>,
+    /// The paired group kind, when this problem combines two findings.
+    #[serde(skip)]
+    pub(crate) group: Option<GroupKind>,
     /// The settings that hold a secret.
     #[serde(skip)]
     secret_in: String,
@@ -399,6 +402,10 @@ pub fn check(folder: &Path, base: Option<&Path>, shown_in: &Path) -> Check {
         if matches!(&it, Item::Pair(g) if g.kind == GroupKind::SecretWithMutablePackage) {
             change.push_str(" If it was ever committed, replace the secret too: it stays in the Git history.");
         }
+        let group = match &it {
+            Item::Pair(g) => Some(g.kind),
+            Item::One(_) => None,
+        };
         problems.push(Problem {
             id: it.id().into(),
             agent: now.coverage.iter().find(|c| c.source == first.source).and_then(|c| c.family).map(words::family).unwrap_or_default(),
@@ -410,6 +417,7 @@ pub fn check(folder: &Path, base: Option<&Path>, shown_in: &Path) -> Check {
             matters: again.map_or(w.matters.clone(), |a| format!("{a} {}", w.matters)),
             change,
             limit: w.limit,
+            group,
             secret_in: subject.map(words::fields).unwrap_or_default(),
             findings: findings.into_iter().cloned().collect(),
         });
@@ -494,7 +502,7 @@ const LISTED: usize = 50;
 /// On a pull request, the names come from whoever wrote it. Inside a sentence
 /// one could read as Reach's own words, so they're left out and shown apart.
 impl Problem {
-    fn sentences(&self) -> (String, String) {
+    pub(crate) fn sentences(&self) -> (String, String) {
         let name = self.name.as_deref().unwrap_or_default();
         let title = match (self.title.strip_prefix(&format!("The {name} tool")), self.title.strip_suffix(&format!(" the {name} profile."))) {
             (Some(rest), _) => format!("A tool{rest}"),
@@ -503,13 +511,13 @@ impl Problem {
         };
         (title, self.matters.replace(&format!(" ({})", self.secret_in), ""))
     }
-    fn names(&self) -> Vec<(&'static str, &str)> {
+    pub(crate) fn names(&self) -> Vec<(&'static str, &str)> {
         let secret = Some(self.secret_in.as_str()).filter(|s| !s.is_empty());
         self.name.as_deref().map(|n| ("Name in the file", n)).into_iter().chain(secret.map(|s| ("Settings with a secret", s))).collect()
     }
 }
 impl Unfinished {
-    fn sentence(&self) -> String {
+    pub(crate) fn sentence(&self) -> String {
         let name = self.name.as_deref().unwrap_or_default();
         let what = self.what.strip_prefix(&format!("the {name} tool")).map_or(self.what.clone(), |rest| format!("a tool{rest}"));
         format!("{what}. {}.", words::capital(&self.why))

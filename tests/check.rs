@@ -440,7 +440,7 @@ fn names_from_a_pull_request_cannot_act() {
 fn the_secret_is_in_no_output() {
     let h = Home::new();
     h.put(".mcp.json", &servers(&format!(r#""issues":{{"command":"npx","args":["@acme/issues"],"env":{{"ISSUES_TOKEN":"{CANARY}"}}}}"#)));
-    for form in [&["check"][..], &["check", "--json"], &["check", "--github"], &["check", "--markdown"]] {
+    for form in [&["check"][..], &["check", "--json"], &["check", "--github"], &["check", "--markdown"], &["check", "--sarif"]] {
         let out = h.ok(4, form);
         assert!(!out.contains("canary") && out.contains("ISSUES"), "{out}");
         assert!(out.contains("replace the secret too"), "{out}");

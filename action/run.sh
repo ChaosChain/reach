@@ -28,6 +28,18 @@ path=${path%/}
 # These two stand for something else in the lists below.
 [[ $path != *[$'\001\002']* ]] || quit "“path” has a control character that Reach can’t handle. Rename that folder."
 
+sarif=${REACH_SARIF:-}
+if [[ -n $sarif ]]; then
+  sarif_norm=/${sarif}/
+  while [[ $sarif_norm == *//* ]]; do sarif_norm=${sarif_norm//\/\//\/}; done
+  while [[ $sarif_norm == */./* ]]; do sarif_norm=${sarif_norm//\/.\//\/}; done
+  [[ $sarif != /* && $sarif_norm != */../* && $sarif != */ ]] || quit "“sarif” must be a file path inside the repository."
+  sarif=${sarif_norm#/}
+  sarif=${sarif%/}
+  [[ -n $sarif && $sarif != . ]] || quit "“sarif” must be a file path inside the repository."
+  [[ $sarif != *[$'\001\002']* ]] || quit "“sarif” has a control character that Reach can’t handle."
+fi
+
 work=$(mktemp -d "${RUNNER_TEMP:-/tmp}/reach.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
@@ -166,6 +178,11 @@ if [[ ! -d $path ]]; then
       name=${line#*$'\t'}
       quit "There is no folder called $path now, but this change has ${name//$mark/$break}. On a Mac, agents may read it. If the folder has a new name, change “path” to match."
     fi
+    if [[ -n $sarif ]]; then
+      mkdir -p "$work/empty"
+      empty_dir=$(cd "$work/empty" && pwd -P)
+      "$reach" check --workspace="$empty_dir" --sarif --out="$sarif" || quit "Reach couldn’t write the SARIF file."
+    fi
     echo "This change removes $(escape "$path"), so there are no settings to check."
     exit 0
   fi
@@ -206,6 +223,11 @@ if [[ -s $work/apart ]]; then
 fi
 [[ -z ${GITHUB_STEP_SUMMARY:-} ]] || cat "$work/summary.md" >>"$GITHUB_STEP_SUMMARY"
 "$reach" check --workspace="$path" ${compare[@]+"${compare[@]}"} --github >"$work/messages" || true
+if [[ -n $sarif ]]; then
+  sarif_code=0
+  "$reach" check --workspace="$path" ${compare[@]+"${compare[@]}"} --sarif --out="$sarif" || sarif_code=$?
+  [[ $sarif_code == 0 || $sarif_code == 3 || $sarif_code == 4 ]] || quit "Reach couldn’t write the SARIF file."
+fi
 cat "$work/apart" "$work/messages" >"$work/all"
 if [[ ${REACH_FAIL:-true} == false ]]; then
   sed 's/^::error /::warning /' "$work/all"
