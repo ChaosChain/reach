@@ -27,7 +27,7 @@ re!(
     secret_value,
     r"(?:^|[^A-Za-z0-9_])(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abeprs]-[A-Za-z0-9-]{10,}|A[KS]IA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|glpat-[A-Za-z0-9_-]{16,}|[rs]k_(?:live|test)_[A-Za-z0-9]{16,}|npm_[A-Za-z0-9]{30,}|lin_api_[A-Za-z0-9]{20,}|ntn_[A-Za-z0-9]{20,}|hf_[A-Za-z0-9]{20,}|eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.)|[A-Za-z][A-Za-z0-9+.-]*://[^\s:/@?#]*:[^\s@/?#]+@"
 );
-re!(with_default, r"\$\{[^}:]*:-([^}]*)\}");
+re!(with_default, r"\$\{[^}:]*:[-=]([^}]*)\}");
 re!(braces, r"\$\{[^}]*\}|\{(?:env|file):[^}]*\}");
 re!(lower_reference, r"^\$[A-Za-z_][A-Za-z0-9_]*$");
 re!(bare_reference, r"^(\$[A-Z_][A-Z0-9_]*|%[A-Za-z_][A-Za-z0-9_]*%)$");
@@ -45,6 +45,19 @@ re!(aws_secret, r"^[A-Za-z0-9/+=]{40}$");
 re!(
     file_path,
     r"^(~|\.{1,2}|\$[A-Za-z_]\w*)/|^/(run|var|etc|home|Users|opt|tmp|usr|root|mnt|private|Library|secrets)/|^[A-Za-z]:\\|^/?[\w.-]+(/[\w.@-]+)+\.[A-Za-z0-9]{1,8}$|^[\w.-]+\.(json|pem|key|crt|cer|p12|pfx|txt|env|ya?ml|toml|ini|conf)$"
+);
+re!(brace_path_prefix, r"^(?:\$\{[^}]*\}|\{(?:env|file):[^}]*\})[/\\]");
+re!(
+    brace_ext_path_suffix,
+    r"^/(?:[\w.-]+/)*[\w.-]+\.(?:json|pem|key|crt|cer|p12|pfx|txt|env|ya?ml|toml|ini|conf)$"
+);
+re!(
+    brace_dotdir_path_suffix,
+    r"^/\.(?:ssh|aws|gnupg|kube|config)(/[\w.@-]+(?:/[\w.@-]+)*)$"
+);
+re!(
+    win_user_dotdir_path,
+    r"^[A-Za-z]:/Users/[\w.-]+(/\.(?:ssh|aws|gnupg|kube|config)/[\w.@-]+(?:/[\w.@-]+)*)$"
 );
 re!(maybe_path, r"^/[^/]+/");
 re!(joining, r"^[A-Za-z]*[^A-Za-z0-9]*$");
@@ -97,6 +110,43 @@ enum Sign {
     Literal,
 }
 
+fn is_encoded_secret(value: &str) -> bool {
+    let mixed = value.bytes().any(|b| b.is_ascii_digit())
+        && value.bytes().any(|b| b.is_ascii_uppercase())
+        && value.bytes().any(|b| b.is_ascii_lowercase());
+    // Keys in base64 can start with a slash.
+    value.contains(['+', '=']) || (aws_secret().is_match(value) && mixed)
+}
+
+fn is_brace_path_suffix(value: &str) -> bool {
+    let normalized = value.replace('\\', "/");
+    let Some(after_slash) = normalized.strip_prefix('/') else {
+        return false;
+    };
+    if after_slash.split('/').any(|seg| seg.is_empty() || seg == "." || seg == "..") {
+        return false;
+    }
+    if brace_ext_path_suffix().is_match(&normalized) {
+        return true;
+    }
+    brace_dotdir_path_suffix()
+        .captures(&normalized)
+        .is_some_and(|c| !is_encoded_secret(&c[1]) && !is_encoded_secret(&c[1][1..]))
+}
+
+fn is_windows_forward_path(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    if bytes.len() < 4 || !bytes[0].is_ascii_alphabetic() || bytes[1] != b':' || bytes[2] != b'/' {
+        return false;
+    }
+    if is_brace_path_suffix(&value[2..]) {
+        return true;
+    }
+    win_user_dotdir_path()
+        .captures(value)
+        .is_some_and(|c| is_brace_path_suffix(&c[1]))
+}
+
 /// Is a secret itself written here, or a pointer to where it lives?
 fn judge(name: &str, raw: &str) -> Sign {
     let raw = raw.trim();
@@ -120,7 +170,11 @@ fn judge(name: &str, raw: &str) -> Sign {
     }
     let value = auth_word().replace(bare.trim(), "");
     let value = value.trim();
+    let encoded = is_encoded_secret(value);
     if braces().is_match(raw) && !is_placeholder(raw) {
+        if !encoded && brace_path_prefix().is_match(raw) && is_brace_path_suffix(value) {
+            return sign.max(Sign::Reference);
+        }
         return sign.max(match value.chars().count() {
             _ if joining().is_match(value) && value.len() < 8 => Sign::Reference,
             n if n >= 12 => Sign::Literal,
@@ -137,10 +191,7 @@ fn judge(name: &str, raw: &str) -> Sign {
     if lower_reference().is_match(value) {
         return sign.max(Sign::Unclear);
     }
-    let mixed = value.bytes().any(|b| b.is_ascii_digit()) && value.bytes().any(|b| b.is_ascii_uppercase()) && value.bytes().any(|b| b.is_ascii_lowercase());
-    // Keys in base64 can start with a slash.
-    let encoded = value.contains(['+', '=']) || (aws_secret().is_match(value) && mixed);
-    if !encoded && file_path().is_match(value) {
+    if !encoded && (file_path().is_match(value) || is_windows_forward_path(value)) {
         return sign.max(Sign::Reference);
     }
     if !encoded && maybe_path().is_match(value) {
