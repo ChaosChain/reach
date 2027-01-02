@@ -37,7 +37,7 @@ reach=${REACH_PROGRAM:-}
 if [[ -z $reach ]]; then
   list=$GITHUB_ACTION_PATH/action/release.txt
   version=$(sed -n 's/^version \([0-9.]*\)$/\1/p' "$list")
-  [[ -n $version ]] || quit "This copy of the action has no release yet. Use a released version, such as ChaosChain/reach@v0.3.0."
+  [[ -n $version ]] || quit "This copy of the action has no release yet. Use a released version, such as ChaosChain/reach@v0.3.1."
   case "$(uname -s)-$(uname -m)" in
     Linux-x86_64) name=reach-$version-linux-x86_64 file=$name.tar.gz ;;
     Linux-aarch64 | Linux-arm64) name=reach-$version-linux-arm64 file=$name.tar.gz ;;

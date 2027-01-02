@@ -25,16 +25,16 @@ reach
 **Without Homebrew:** download the zip from [Releases](https://github.com/ChaosChain/reach/releases/latest), unzip it, and run it from Terminal. It’s the same program, signed and notarized, and each release lists a SHA-256 checksum.
 
 ```sh
-cd ~/Downloads/reach-0.3.0-macos-arm64
+cd ~/Downloads/reach-0.3.1-macos-arm64
 ./reach
 ```
 
 **Linux**, x86-64. It needs nothing installed:
 
 ```sh
-curl -LO https://github.com/ChaosChain/reach/releases/download/v0.3.0/reach-0.3.0-linux-x86_64.tar.gz
-tar -xzf reach-0.3.0-linux-x86_64.tar.gz
-./reach-0.3.0-linux-x86_64/reach
+curl -LO https://github.com/ChaosChain/reach/releases/download/v0.3.1/reach-0.3.1-linux-x86_64.tar.gz
+tar -xzf reach-0.3.1-linux-x86_64.tar.gz
+./reach-0.3.1-linux-x86_64/reach
 ```
 
 On Arm, use `arm64` in place of `x86_64`. The SHA-256 checksums are on the [release page](https://github.com/ChaosChain/reach/releases/latest).
@@ -83,7 +83,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: ChaosChain/reach@v0.3.0
+      - uses: ChaosChain/reach@v0.3.1
 ```
 
 It fails when a change adds or edits something Reach flags, such as a tool with no exact version or a secret in the file. The message appears on the file, with what to change. Entries the change doesn’t touch are counted and don’t fail the check. It also fails when the change adds something Reach can’t check, such as a link in place of a settings file.
