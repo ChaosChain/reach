@@ -273,5 +273,5 @@ pub fn derive(coverage: &[Coverage], programs: &[Program], settings: &[Setting])
 
 /// Agents Reach found but has no answer for.
 pub fn not_covered(s: &Snapshot) -> Vec<Family> {
-    [Family::Cursor, Family::ClaudeDesktop, Family::Cline, Family::Windsurf, Family::Opencode, Family::Zed].into_iter().filter(|f| present(*f, &s.coverage, &s.programs)).collect()
+    [Family::Cursor, Family::ClaudeDesktop, Family::Cline, Family::Windsurf, Family::Opencode, Family::Zed, Family::Kiro].into_iter().filter(|f| present(*f, &s.coverage, &s.programs)).collect()
 }

@@ -36,7 +36,7 @@
      "type": "string"
     },
     "ruleset_version": {
-     "const": "4"
+     "const": "5"
     },
     "identity_version": {
      "const": "1"
@@ -91,7 +91,8 @@
          "cline",
          "windsurf",
          "opencode",
-         "zed"
+         "zed",
+         "kiro"
         ]
        },
        {
@@ -169,7 +170,8 @@
        "cline",
        "windsurf",
        "opencode",
-       "zed"
+       "zed",
+       "kiro"
       ]
      },
      "found": {
@@ -222,7 +224,8 @@
        "cline",
        "windsurf",
        "opencode",
-       "zed"
+       "zed",
+       "kiro"
       ]
      },
      "source": {
@@ -352,7 +355,8 @@
        "cline",
        "windsurf",
        "opencode",
-       "zed"
+       "zed",
+       "kiro"
       ]
      },
      "source": {

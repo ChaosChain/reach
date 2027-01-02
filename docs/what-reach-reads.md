@@ -19,6 +19,7 @@ Settings it reads
   OpenCode        ~/.config/opencode/opencode.json
   OpenCode        ~/.config/opencode/opencode.jsonc
   Zed             ~/.config/zed/settings.json
+  Kiro            ~/.kiro/settings/mcp.json
 
 Settings an administrator can add
   Claude Code     /Library/Application Support/ClaudeCode/managed-settings.json
@@ -38,6 +39,7 @@ Settings it reads only in a folder you name with --workspace
   OpenCode        <workspace>/.opencode/opencode.json
   OpenCode        <workspace>/.opencode/opencode.jsonc
   Zed             <workspace>/.zed/settings.json
+  Kiro            <workspace>/.kiro/settings/mcp.json
   Claude Code     ~/.claude.json, the entry for that folder only
 
 Files it checks for but never opens
