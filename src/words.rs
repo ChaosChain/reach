@@ -70,6 +70,7 @@ pub fn reason(r: Reason) -> &'static str {
         Reason::ScanLimitReached => "it’s over the size limit",
         Reason::ChangedWhileReading => "it changed during the scan",
         Reason::LocationOverride => "Reach only checks the usual folder",
+        Reason::OtherSection => "it lists tools under a heading this agent doesn’t read",
     }
 }
 

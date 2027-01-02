@@ -469,8 +469,9 @@ pub fn scan_with_raw(o: &Options) -> (Snapshot, Raw) {
             Err(Miss::Absent) => Err(None),
             Err(Miss::Refused(r)) => Err(Some(*r)),
             Ok(m) => match s.shape {
-                Shape::McpServers | Shape::ClaudeState => rows.servers(s.family, s.key, s.scope, m.get("mcpServers")),
-                Shape::VsCode => rows.servers(s.family, s.key, s.scope, m.get("servers")),
+                Shape::ClaudeState => rows.servers(s.family, s.key, s.scope, m.get("mcpServers")),
+                Shape::McpServers => section(m, "mcpServers", "servers").and_then(|t| rows.servers(s.family, s.key, s.scope, t)),
+                Shape::VsCode => section(m, "servers", "mcpServers").and_then(|t| rows.servers(s.family, s.key, s.scope, t)),
                 Shape::VsCodeSettings => {
                     rows.sends(s, sends::vs_code(m));
                     Ok(())
@@ -559,6 +560,19 @@ pub fn scan_with_raw(o: &Options) -> (Snapshot, Raw) {
         derived,
     };
     (snapshot, raw)
+}
+
+/// The tools under the heading this agent reads. Some editors use the other one,
+/// and Visual Studio reads it from a project's `.mcp.json`. So tools listed only
+/// there can still run, and the file must not look checked.
+fn section<'a>(file: &'a Map<String, Value>, read: &str, other: &str) -> Result<Option<&'a Value>, Reason> {
+    let here = file.get(read);
+    let seen = match file.get(other) {
+        None | Some(Value::Null) => true,
+        Some(Value::Object(t)) => t.iter().all(|(name, v)| here.and_then(|h| h.get(name)) == Some(v)),
+        Some(_) => false,
+    };
+    if seen { Ok(here) } else { Err(Reason::OtherSection) }
 }
 
 fn credentials(o: &Options, reader: &Reader, rows: &mut Rows) {

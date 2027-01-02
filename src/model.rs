@@ -24,6 +24,7 @@ closed!(Status { Checked, Absent, OutOfScope, Unavailable });
 closed!(Reason {
     WorkspaceNotSelected, SameFileAsHome, ConfigUnreadable, PermissionDenied, InvalidConfig, UnexpectedShape, DuplicateKey,
     SymlinkSkipped, HardLinkSkipped, NotARegularFile, ScanLimitReached, ChangedWhileReading, LocationOverride,
+    OtherSection,
 });
 closed!(Entry { File, Directory, Link, Other });
 closed!(Runs { Npm, Pypi, Docker, Program, Remote, Unknown });

@@ -133,7 +133,8 @@
          "not_a_regular_file",
          "scan_limit_reached",
          "changed_while_reading",
-         "location_override"
+         "location_override",
+         "other_section"
         ]
        },
        {

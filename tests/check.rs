@@ -420,6 +420,45 @@ fn what_could_not_be_checked_never_looks_clean() {
 }
 
 #[test]
+fn tools_under_the_other_heading_never_look_clean() {
+    let secret = format!(r#""issues":{{"command":"npx","args":["-y","@acme/issues"],"env":{{"API_KEY":"{CANARY}"}}}}"#);
+    let wrong = format!(r#"{{"servers":{{{secret}}}}}"#);
+    for (file, text) in [
+        (".mcp.json", wrong.clone()),
+        (".cursor/mcp.json", wrong.clone()),
+        (".vscode/mcp.json", servers(&secret)),
+        // One half can be read. The other half still matters.
+        (".mcp.json", format!(r#"{{"mcpServers":{{{PINNED}}},"servers":{{{secret}}}}}"#)),
+        (".mcp.json", r#"{"servers":["not a table"]}"#.into()),
+    ] {
+        let (_h, c) = two(&[], &[(file, &text)]);
+        assert_eq!((c.exit(), c.unfinished.len()), (3, 1), "{file} {text}");
+        assert!(c.unfinished[0].why.contains("under a heading this agent doesn’t read"), "{c:?}");
+        assert!(!markdown(&c).contains(CANARY) && !github(&c).contains(CANARY));
+        // It was there before: said, but not blamed on this change.
+        assert_eq!(two(&[(file, &text)], &[(file, &text)]).1.exit(), 0);
+    }
+    // Nothing is missed: the other heading is empty, or only repeats the first.
+    for text in [r#"{"servers":{}}"#.to_string(), r#"{"servers":null}"#.into(), format!(r#"{{"mcpServers":{{{PINNED}}},"servers":{{{PINNED}}}}}"#)] {
+        let (_h, c) = two(&[], &[(".mcp.json", &text)]);
+        assert_eq!((c.exit(), c.unfinished.len()), (0, 0), "{text}");
+    }
+    let (_h, c) = two(&[], &[(".mcp.json", &format!(r#"{{"mcpServers":{{{LOOSE}}},"servers":{{{LOOSE}}}}}"#))]);
+    assert_eq!(found(&c), ["mcp.unpinned"]);
+}
+
+#[test]
+fn a_saved_scan_keeps_the_other_heading_as_unchecked() {
+    let h = Home::new();
+    h.put(".cursor/mcp.json", &format!(r#"{{"servers":{{{LOOSE}}}}}"#));
+    let s = h.scan();
+    assert_eq!(status(&s, "cursor.mcp"), (reach::model::Status::Unavailable, Some(reach::model::Reason::OtherSection)));
+    assert!(s.servers.is_empty());
+    assert!(reach::compare::load(&serde_json::to_string(&s).unwrap()).is_ok());
+    assert!(h.ok(3, &[]).contains("Not checked: ~/.cursor/mcp.json"));
+}
+
+#[test]
 fn names_from_a_pull_request_cannot_act() {
     let name = "x\\n::stop-commands::go\\r##[error]](http://evil.test)<img src=x>`@team%0A::warning::";
     let (h, c) = two(&[], &[(".mcp.json", &servers(&format!(r#""{name}":{{"command":"npx","args":["@acme/issues"]}}"#)))]);
